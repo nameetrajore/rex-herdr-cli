@@ -34,9 +34,15 @@ fi
 herdr session list | grep -q "^$NAME " && { echo "Herdr session $NAME exists; delete it first"; exit 2; }
 (cd /tmp && setsid "${CLEAN[@]}" herdr --session $NAME server </dev/null >/dev/null 2>&1 &)
 wait_for 10 test -S "$HOME/.config/herdr/sessions/$NAME/herdr.sock" || { echo "Herdr server didn't start"; exit 2; }
-# A workspace sync didn't make, focused: sync closes it at start, which
-# moves Herdr's focus to a pane sync just created.
-python3 tools/herdr-call.py $NAME workspace.create '{"label":"leftover","cwd":"/tmp"}' >/dev/null
+# A native workspace must survive starting sync, even if it isn't mirrored.
+native_info=$(python3 tools/herdr-call.py $NAME workspace.create '{"label":"leftover","cwd":"/tmp"}')
+native=$(jq -r .workspace.workspace_id <<< "$native_info")
+native_pane=$(jq -r .root_pane.pane_id <<< "$native_info")
+"${CLEAN[@]}" herdr --session "$NAME" pane run "$native_pane" 'sleep 180' >/dev/null
+native_busy() {
+  python3 tools/herdr-call.py "$NAME" pane.process_info "{\"pane_id\":\"$native_pane\"}" | jq -e '.process_info.foreground_processes[] | select(.name == "sleep")' >/dev/null
+}
+wait_for 5 native_busy || { echo "native test process did not start"; exit 2; }
 tmp=$(mktemp -d)
 SID=$(rex new "own-check-$RANDOM" --window one --shell none --json -- bash --norc --noprofile -i | jq -r .session_id)
 A=$("$BIN" ls --json | jq -r ".[]|select(.session.session_id==\"$SID\").blocks[0].block_id")
@@ -74,7 +80,14 @@ sleep 6
 b=$(rex api call com.superlogical.terminal.size "{\"session_id\":\"$SID\",\"block_id\":\"$B\"}" | jq -r '"\(.columns)x\(.rows) \(.owner // "none")"')
 [ "$b" = "80x24 none" ] && ok "sync start, nobody viewing: unowned B keeps its size, no owner" || bad "sync changed unowned B: $b"
 
+if python3 tools/herdr-call.py "$NAME" workspace.get "{\"workspace_id\":\"$native\"}" >/dev/null; then
+  ok "sync preserves the native workspace running a program"
+else
+  bad "sync closed the native workspace"
+fi
 # Viewing the session, Herdr window focused on A's pane: A comes over.
+mirror=$(python3 tools/herdr-call.py "$NAME" workspace.list | jq -r --arg native "$native" '.workspaces[] | select(.workspace_id != $native) | .workspace_id')
+python3 tools/herdr-call.py "$NAME" workspace.focus "{\"workspace_id\":\"$mirror\"}" >/dev/null
 VIEWER=$NAME tools/headless-viewer.sh start $NAME 160 48 >/dev/null
 V=${XDG_RUNTIME_DIR:-/tmp}/rex-herdr-cli-viewer-$NAME/in
 printf '\033[I' > "$V"

@@ -116,7 +116,8 @@ an absolute socket path, `wss://host[:port]`, `https://host[:port]` or a bare
   `--own focus` is what `sync` uses (see Ownership).
 - `rex-herdr-cli sync [--herdr-session rex-local] [--only SESSION]...`: mirror
   the server into a Herdr session and turn layout changes made there into Rex
-  calls. **It owns the whole Herdr session and closes anything else in it.**
+  calls. Use a dedicated Herdr session. Startup cleans up old bridge panes
+  and idle shells, but leaves native panes running a foreground program alone.
   Normally run by the systemd unit. `--only` mirrors just some sessions (ID,
   label, or a label glob such as `'rh-*'`; `$REX_HERDR_ONLY` takes a
   comma-separated list, e.g. in a unit's env file), for testing. Only one
@@ -174,7 +175,7 @@ normal SSH machine there: `herdr machine add <ssh-host> --label rex-NAME
 | Close a workspace | nothing: the session is **hidden** and keeps running; `rex-herdr-cli hidden` lists, `rex-herdr-cli unhide <session>` brings it back |
 | Split right / down | new split beside that pane's block |
 | New tab | new window |
-| New workspace | new session with one shell |
+| New workspace | new session with the workspace name and one shell (local Rex uses the requested working directory) |
 | Rename tab / workspace | renames the window / session |
 | Drag a split | resizes the Rex split |
 | Zoom | zooms the block |
@@ -279,6 +280,14 @@ For the safe alternative, keep the `[keys]` lines as they are and use free
 keys in the commands. Undo: copy `config.toml.before-rex-keys` back and run
 the two `reload-config` commands. `tools/keys-check.sh` checks all of this
 in a throwaway Herdr session.
+
+## Starting a project
+
+Create a workspace in the project's directory, or create it directly in Rex
+with `rex new --cwd /path/to/project project`. The Rex session keeps its
+creation name; `cd` does not rename it. If Herdr shows its own fallback shell
+after the last Rex workspace disappears, create a **new workspace** rather
+than starting work in that shell. A native Herdr terminal is not visible in Rex.
 
 ## Ownership (terminal size)
 

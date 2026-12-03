@@ -183,7 +183,7 @@ events like any client (src/sync/twoway.rs).
 | Close a workspace | none: the session is **hidden** (keeps running, not mirrored); `rex-herdr-cli hidden` lists, `rex-herdr-cli unhide <session>` brings it back within seconds |
 | Split right / down | `session.new_split` beside the neighbouring pane's block (right = `horizontal`, down = `vertical`); an `attach` started in a scratch tab is moved into the shell's place (`pane.move`) and the shell closed, so other panes keep running |
 | New tab | `session.new_window` (label = tab label); the tab is rebuilt with its `attach` |
-| New workspace | `session.create` (label = workspace label, one shell window); the workspace becomes its mirror |
+| New workspace | `session.create` (label = workspace label, one shell window, using the workspace's requested cwd for local Rex); the workspace becomes its mirror |
 | Rename tab / workspace | `session.set_window_label` / `session.set_label` |
 | Split ratio | `session.resize_pane` |
 | Zoom | `session.zoom_block` |
@@ -192,6 +192,11 @@ events like any client (src/sync/twoway.rs).
 | Move a pane beside a pane of the same session | `session.move_block` |
 | Anything else (pane to a new tab or workspace or another session, beside a split, extra shells) | none: logged, and Rex's layout restored |
 
+- Herdr 0.9.5 does not emit `workspace_created` for the fallback shell it
+  adds after the last workspace closes. That shell stays native; create a
+  workspace explicitly to start work in Rex. On startup, sync leaves native
+  workspaces with running foreground programs alone, and cleans up old
+  bridge panes and idle shells.
 - Closing a pane or tab in Herdr is final. Rex holds an `undoable` close only
   for a client that joined the session (`session.attach`), and only that
   client can call `client.undo_close`; `sync` uses `session.attach_all`, which
@@ -223,7 +228,7 @@ events like any client (src/sync/twoway.rs).
     ends (the Herdr server stopped; a new one numbers workspaces, tabs and
     panes from the start again) forgets every Herdr ID it holds, makes no Rex
     call for any event of the old server, and starts over as on startup:
-    rebuild, close leftovers, subscribe;
+    rebuild, clean up old workspaces, subscribe;
   - compares reconcile with what Herdr shows (`layout.export`, labels, order),
     and leaves a difference Rex didn't cause alone for up to 3 s (or until the
     events are handled) so it isn't undone before it reaches Rex;

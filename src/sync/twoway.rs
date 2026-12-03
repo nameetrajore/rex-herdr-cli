@@ -531,19 +531,9 @@ impl Sync {
             else {
                 continue;
             };
-            // Herdr may make a workspace itself when its session empties
-            // (say once every session is hidden); a person's new one has
-            // the mirrored ones beside it.
-            if self
-                .workspace_ids()
-                .await
-                .is_ok_and(|ids| ids == [ws.as_str()])
-            {
-                log(format!(
-                    "workspace {ws}: the only one in the session, maybe Herdr's own; ignored"
-                ));
-                continue;
-            }
+            // Herdr 0.9.5 doesn't emit workspace_created for its fallback
+            // shell when the last workspace closes. An explicit creation can
+            // be the only workspace in a headless session.
             let label = s(&info["workspace"]["label"]);
             if self
                 .creating
@@ -576,10 +566,18 @@ impl Sync {
                 log(format!("workspace {ws}: not a new one; ignored"));
                 continue;
             }
+            let mut block = json!({"flavor": SHELL});
+            if self.local_rex
+                && let Some(cwd) = root["cwd"]
+                    .as_str()
+                    .filter(|p| std::path::Path::new(p).is_absolute())
+            {
+                block["options"] = json!({"cwd": cwd});
+            }
             let r = self
                 .act(
                     "session.create",
-                    json!({"label": label, "initial_windows": [{"layout": {"block": {"flavor": SHELL}}}]}),
+                    json!({"label": label, "initial_windows": [{"layout": {"block": block}}]}),
                 )
                 .await;
             let sid = match r {

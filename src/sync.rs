@@ -257,6 +257,8 @@ pub struct Sync {
     herdr_events: Option<UnboundedReceiver<Value>>,
     /// How panes start `attach`.
     attach_cmd: Vec<String>,
+    /// Whether a Herdr directory also names a directory on the Rex host.
+    local_rex: bool,
     /// If not empty, mirror only sessions with these IDs, or labels or
     /// label globs (`rh-*`).
     only: Vec<String>,
@@ -576,6 +578,7 @@ impl Sync {
             herdr_session: herdr_session.to_owned(),
             herdr_events: None,
             attach_cmd: attach_cmd(server_arg)?,
+            local_rex: server_arg.is_none_or(|s| s.starts_with("unix://")),
             only,
             mirrors: Vec::new(),
             hidden: Hidden::load(herdr_session)?,
@@ -594,18 +597,23 @@ impl Sync {
     }
 
     /// Build the projection in a Herdr session whose IDs sync doesn't hold,
-    /// close everything else in it, then subscribe to its events. Only
-    /// then: sync's own changes here aren't a person's.
+    /// clean up old projections and idle shells, then subscribe to its events.
     async fn start_herdr(&mut self) -> Result<()> {
         let before = self.workspace_ids().await?;
         self.reconcile_all().await;
-        // Everything that was in the Herdr session before belongs to nobody now.
+        // A native Herdr pane running a program can't be recovered from Rex.
+        // Herdr also restores old bridge panes as bare shells after a server
+        // restart, so only reap bridge panes or positively identified idle shells.
         let ours: BTreeSet<String> = self
             .mirrors
             .iter()
             .filter_map(|m| m.workspace_id.clone())
             .collect();
         for ws in before.iter().filter(|w| !ours.contains(*w)) {
+            if !self.can_clean_workspace(ws).await.unwrap_or(false) {
+                log(format!("leaving unmirrored Herdr workspace {ws} alone"));
+                continue;
+            }
             log(format!("closing leftover workspace {ws}"));
             self.retire(ws);
             let _ = self
@@ -621,6 +629,39 @@ impl Sync {
             .context("subscribing to Herdr events")?;
         self.herdr_events = Some(rx);
         Ok(())
+    }
+
+    async fn can_clean_workspace(&self, ws: &str) -> Result<bool> {
+        let tabs = self.live_tabs(ws).await?;
+        if tabs.is_empty() {
+            return Ok(false);
+        }
+        for (tab, _) in tabs {
+            let r = self
+                .herdr
+                .call("layout.export", json!({"tab_id": tab}))
+                .await?;
+            let mut shells = Vec::new();
+            if !cleanup_panes(&r["layout"]["root"], &mut shells) {
+                return Ok(false);
+            }
+            for pane in shells {
+                let r = self
+                    .herdr
+                    .call("pane.process_info", json!({"pane_id": pane}))
+                    .await?;
+                let info = &r["process_info"];
+                let Some(shell) = info["shell_pid"].as_u64().filter(|pid| *pid > 0) else {
+                    return Ok(false);
+                };
+                if !info["foreground_processes"].as_array().is_some_and(
+                    |p| matches!(p.as_slice(), [process] if process["pid"].as_u64() == Some(shell)),
+                ) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// Whether the Herdr IDs sync holds name what they did: the
@@ -1650,6 +1691,37 @@ fn pane_block(n: &Value) -> Option<&str> {
         .rev()
         .filter_map(Value::as_str)
         .find(|a| a.starts_with("block:"))
+}
+
+/// Collect default shells that need checking. Any other native command
+/// (or an unknown layout) makes the workspace unsafe to clean up.
+fn cleanup_panes<'a>(n: &'a Value, shells: &mut Vec<&'a str>) -> bool {
+    match n["type"].as_str() {
+        Some("split") => cleanup_panes(&n["first"], shells) && cleanup_panes(&n["second"], shells),
+        Some("pane") => {
+            let cmd = &n["command"];
+            let bridge_bin = cmd[0]
+                .as_str()
+                .and_then(|p| std::path::Path::new(p).file_name());
+            let attach = bridge_bin
+                .is_some_and(|name| name == "rex-herdr-cli" || name == "rex-herdr")
+                && cmd
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|v| v == "attach"))
+                && pane_block(n).is_some();
+            if attach || cmd == &placeholder(cmd[4].as_str().unwrap_or_default())["command"] {
+                return true;
+            }
+            if (cmd.is_null() || cmd.as_array().is_some_and(Vec::is_empty))
+                && let Some(pane) = n["pane_id"].as_str()
+            {
+                shells.push(pane);
+                return true;
+            }
+            false
+        }
+        _ => false,
+    }
 }
 
 /// Rex block → Herdr pane, for every `attach` pane in a layout.

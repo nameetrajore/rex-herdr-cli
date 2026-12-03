@@ -302,15 +302,19 @@ wait_for 10 bash -c "[ -n \"\$(python3 -I tools/herdr-call.py $HS workspace.list
 converge "unhide mirrors it again"
 
 # A workspace made in Herdr becomes a Rex session; moving it moves the session.
-H workspace.create "{\"label\":\"$NEW_LABEL\"}" >/dev/null
+new_root=$(mktemp -d /tmp/rh-m3-cwd.XXXXXX)
+new_cwd=$new_root/$NEW_LABEL
+mkdir "$new_cwd"
+H workspace.create "{\"cwd\":\"$new_cwd\"}" >/dev/null
 other() { rex api call session.list '{}' | jq -r ".sessions[]|select(.label==\"$NEW_LABEL\").session_id"; }
 wait_for 10 bash -c "[ -n \"\$(rex api call session.list '{}' | jq -r '.sessions[]|select(.label==\"$NEW_LABEL\").session_id')\" ]"
 OTHER=$(other)
-check "new workspace in Herdr creates a Rex session" [ -n "$OTHER" ]
+check "new workspace in Herdr creates a Rex session named after its directory" [ -n "$OTHER" ]
 if [ -n "$OTHER" ]; then
   if wait_for 15 "$BIN" verify --herdr-session "$HS" --only "$SID" --only "$OTHER" > /tmp/m3-verify.txt; then ok "  ...mirrored into that workspace"
   else bad "  ...mirrored into that workspace"; sed 's/^/      /' /tmp/m3-verify.txt; fi
   check "  ...one workspace with its label" [ "$(ws "$NEW_LABEL" | wc -l)" = 1 ]
+  check "  ...Rex shell starts in the requested directory" [ "$(rex block call -s "$OTHER" process | jq -r '.foreground.cwd // .child.cwd')" = "$new_cwd" ]
   order() { rex api call session.list '{}' | jq -r "[.sessions[].session_id|select(.==\"$SID\" or .==\"$OTHER\")]|join(\" \")"; }
   first=$(order | cut -d' ' -f1)
   [ "$first" = "$SID" ] && mv=$(ws "$NEW_LABEL") || mv=$(ws "$WS_LABEL")
@@ -318,6 +322,8 @@ if [ -n "$OTHER" ]; then
   wait_for 10 bash -c "[ \"\$(rex api call session.list '{}' | jq -r '[.sessions[].session_id|select(.==\"$SID\" or .==\"$OTHER\")][0]')\" != $first ]"
   check "workspace moved in Herdr moves the Rex session" [ "$(order | cut -d' ' -f1)" != "$first" ]
 fi
+
+rmdir "$new_cwd" "$new_root"
 
 # A reconcile can meet the Herdr server shutting down (the restart above).
 stopping='Herdr [a-z_.]+( failed)?: .*(server_unavailable|Connection reset by peer|Connection refused|No such file)'

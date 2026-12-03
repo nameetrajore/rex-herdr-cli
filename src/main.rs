@@ -52,7 +52,7 @@ enum Cmd {
     /// Mirror this Rex server into a Herdr session; layout changes made in
     /// Herdr become Rex calls
     Sync {
-        /// The Herdr session to own; everything else in it is closed
+        /// The dedicated Herdr session to mirror into
         #[arg(long, default_value = "rex-local")]
         herdr_session: String,
         /// Mirror only these Rex sessions: ID, label, or label glob such as
