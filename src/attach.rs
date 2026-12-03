@@ -107,7 +107,7 @@ pub async fn run(endpoint: &Endpoint, session: &str, block: &str, own: Own) -> R
     }
     // Does the program in Rex want focus events? The repaint restores modes.
     let program_focus = Arc::new(AtomicBool::new(
-        paint(&rex, &t, &mut out, false).await? == Some(true),
+        paint(&rex, &t, &mut out, false, true).await? == Some(true),
     ));
     if own == Own::Focus {
         // Ask Herdr to report focus to us; we take ownership on focus-in.
@@ -456,18 +456,21 @@ async fn read_clipboard(rex: &Control, t: &Target, id: Option<u64>) -> Result<St
 /// is for a pane whose size differs from the block's: lines are cut at the
 /// pane's width instead of wrapping (the rest of a longer line overwrites
 /// the last column), the bottom of the block's screen ends at the bottom of
-/// the pane, and the cursor stays there. Returns whether
-/// the program turned focus reporting on or off, if it did.
+/// the pane when it has to scroll. Keep the block's cursor if its rows
+/// fit; otherwise its absolute row would land in the wrong place. Returns
+/// whether the program turned focus reporting on or off, if it did.
 async fn paint(
     rex: &Control,
     t: &Target,
     out: &mut tokio::io::Stdout,
     clip: bool,
+    keep_cursor: bool,
 ) -> Result<Option<bool>> {
     let mut args = format_args();
-    if clip {
-        // Both are in the block's rows, which aren't the pane's.
+    if !keep_cursor {
         args["extra_cursor"] = json!(false);
+    }
+    if clip {
         args["extra_scrolling_region"] = json!(false);
     }
     let screen = rex
@@ -497,7 +500,7 @@ async fn repaint(
     own: Own,
 ) -> Result<Option<bool>> {
     view.painted();
-    let focus = paint(rex, t, out, !view.fits()).await?;
+    let focus = paint(rex, t, out, !view.fits(), view.keep_cursor()).await?;
     if own == Own::Focus {
         out.write_all(FOCUS_ON).await?;
     }
@@ -536,6 +539,12 @@ impl View {
     /// it is assumed to: attach paints before reading it.
     fn fits(&self) -> bool {
         self.block.is_none_or(|b| b == self.pane)
+    }
+
+    fn keep_cursor(&self) -> bool {
+        // A new unowned block can still be at Rex's default 24 rows.
+        // Its cursor is more useful than the serializer's last blank line.
+        self.block.is_none_or(|(_, rows)| rows <= self.pane.1)
     }
 
     fn missed_output(&mut self, at: Instant) {
@@ -1102,6 +1111,15 @@ mod tests {
         assert!(v.fits());
         v.block_resized((80, 24), Instant::now());
         assert!(v.fits() && !v.repaint_due() && v.repaint_at().is_none());
+    }
+
+    #[test]
+    fn clipped_repaint_keeps_caret_when_rex_rows_fit() {
+        let mut v = View::new((120, 48));
+        v.block_resized((80, 24), std::time::Instant::now());
+        assert!(!v.fits() && v.keep_cursor());
+        v.block_resized((80, 60), std::time::Instant::now());
+        assert!(!v.fits() && !v.keep_cursor());
     }
 
     #[test]
