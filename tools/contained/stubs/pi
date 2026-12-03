@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Stand-in for the pi coding agent inside the test container, where pi isn't
+# installed (tools/contained/run-suites.sh puts it on PATH). Like pi, it is
+# a process named pi that reports its state with OSC 7501, and /quit ends it.
+status() { printf '\e]7501;state=%s:app=pi\e\\' "$1"; }
+echo "pi stand-in (tools/contained/stubs/pi)"
+status idle
+while IFS= read -r line; do
+  [ "$line" = /quit ] && exit 0
+  status working
+  echo "got: $line"
+  status idle
+done

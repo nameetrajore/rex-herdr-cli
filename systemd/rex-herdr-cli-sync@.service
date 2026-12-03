@@ -1,0 +1,21 @@
+# Mirror a Rex server into Herdr session %i (docs/SPEC.md §3.2).
+# One unit per Rex server. The local server needs no configuration:
+#   systemctl --user enable --now rex-herdr-cli-sync@rex-local.service
+# For a remote server, name it in ~/.config/rex-herdr-cli/<session>.env, e.g.
+#   echo REX_SERVER=studio.tail1234.ts.net > ~/.config/rex-herdr-cli/rex-mbp.env
+#   systemctl --user enable --now rex-herdr-cli-sync@rex-mbp.service
+# `sync` starts the Herdr session if nothing else has (Herdr's machine
+# connection over `ssh rex-local` starts it too when a client connects).
+[Unit]
+Description=rex-herdr-cli: mirror Rex into Herdr session %i
+After=rex.service graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+EnvironmentFile=-%h/.config/rex-herdr-cli/%i.env
+ExecStart=%h/.local/bin/rex-herdr-cli sync --herdr-session %i
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

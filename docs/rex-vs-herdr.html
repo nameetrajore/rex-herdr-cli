@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rex-herdr-cli: Rex.app vs Herdr, side by side</title>
+<style>
+  :root {
+    --bg:#fbfaf7; --fg:#1f2328; --muted:#656d76; --line:#d0d7de; --card:#fff;
+    --blue:#2f6feb; --green:#1a7f37; --red:#cf222e; --amber:#9a6700; --violet:#8250df;
+    --blue-bg:#ddf4ff; --green-bg:#dafbe1; --red-bg:#ffebe9; --amber-bg:#fff8c5; --violet-bg:#fbefff; --grey-bg:#f0f2f4;
+    --term:#1d2021; --term-fg:#d5c4a1; --term-dim:#7c6f64; --hl:#f2cc60;
+  }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg:#0f1115; --fg:#e6edf3; --muted:#8b949e; --line:#30363d; --card:#161b22;
+    --blue:#58a6ff; --green:#3fb950; --red:#ff7b72; --amber:#d29922; --violet:#bc8cff;
+    --blue-bg:#0c2d6b; --green-bg:#0f3a1d; --red-bg:#4c1418; --amber-bg:#3b2e05; --violet-bg:#2e1a4a; --grey-bg:#21262d;
+    --term:#0b0d10; --term-fg:#c9d1d9; --term-dim:#6e7681;
+  }}
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  code { font:.86em ui-monospace,"JetBrains Mono",monospace; background:var(--grey-bg); padding:1px 5px; border-radius:4px; }
+  header { padding:20px 24px 12px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:1.4rem; margin:0 0 2px; }
+  header p { margin:0; color:var(--muted); font-size:.92rem; max-width:1100px; }
+  .app { display:grid; grid-template-columns:290px 1fr; min-height:calc(100vh - 90px); }
+  nav { border-right:1px solid var(--line); padding:12px 0; overflow-y:auto; max-height:calc(100vh - 90px); position:sticky; top:0; }
+  nav h3 { font-size:.72rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 16px 4px; }
+  nav button { display:flex; gap:8px; align-items:center; width:100%; text-align:left; border:0; background:none; color:var(--fg);
+    padding:5px 16px; font:inherit; font-size:.9rem; cursor:pointer; }
+  nav button:hover { background:var(--grey-bg); }
+  nav button.on { background:var(--blue-bg); box-shadow:inset 3px 0 var(--blue); }
+  nav button .t { flex:1; }
+  .dot { width:9px; height:9px; border-radius:50%; flex:none; }
+  main { padding:18px 24px 60px; min-width:0; }
+  .meta { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
+  .meta h2 { margin:0 8px 0 0; font-size:1.25rem; }
+  .chip { font-size:.75rem; font-weight:600; padding:2px 8px; border-radius:20px; border:1px solid; white-space:nowrap; }
+  .what { margin:4px 0 12px; max-width:1100px; }
+  .variants { display:flex; gap:6px; margin:0 0 12px; flex-wrap:wrap; align-items:center; }
+  .variants span { color:var(--muted); font-size:.85rem; margin-right:4px; }
+  .variants button { font:inherit; font-size:.85rem; padding:4px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
+  .variants button.on { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .cmp { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  @media (max-width:1100px) { .cmp { grid-template-columns:1fr; } .app { grid-template-columns:1fr; } nav { position:static; max-height:none; } }
+  .side h4 { margin:0 0 6px; font-size:.85rem; color:var(--muted); font-weight:600; display:flex; justify-content:space-between; }
+  .frame { border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--card); }
+  .bar { display:flex; align-items:center; gap:6px; padding:6px 10px; border-bottom:1px solid var(--line); font-size:.8rem; background:var(--grey-bg); min-height:34px; flex-wrap:wrap; }
+  .lights { display:flex; gap:5px; margin-right:6px; } .lights i { width:10px; height:10px; border-radius:50%; background:var(--line); display:block; }
+  .tab { padding:2px 10px; border-radius:6px; border:1px solid transparent; color:var(--muted); white-space:nowrap; }
+  .tab.on { background:var(--card); border-color:var(--line); color:var(--fg); font-weight:600; }
+  .tab .badge { margin-left:6px; font-size:.7rem; padding:0 5px; border-radius:8px; background:var(--amber-bg); color:var(--amber); border:1px solid var(--amber); }
+  .sess { padding:2px 8px; border-radius:6px; background:var(--card); border:1px solid var(--line); }
+  .sess.on { border-color:var(--blue); color:var(--blue); font-weight:600; }
+  .herdr { display:grid; grid-template-columns:150px 1fr; }
+  .sidebar { border-right:1px solid var(--line); padding:8px 6px; font-size:.78rem; background:var(--grey-bg); }
+  .sidebar .hd { color:var(--muted); font-size:.68rem; text-transform:uppercase; letter-spacing:.05em; margin:2px 4px 6px; }
+  .ws { padding:4px 6px; border-radius:5px; margin-bottom:2px; display:flex; gap:5px; align-items:center; word-break:break-all; }
+  .ws.on { background:var(--card); font-weight:600; outline:1px solid var(--line); }
+  .ws.off { opacity:.45; text-decoration:line-through; }
+  .ws .k { font-size:.62rem; padding:0 4px; border-radius:4px; flex:none; }
+  .ws .k.rex { background:var(--violet-bg); color:var(--violet); } .ws .k.plain { background:var(--grey-bg); color:var(--muted); border:1px solid var(--line); }
+  .stage { position:relative; height:330px; background:var(--term); }
+  .cell { position:absolute; padding:2px; }
+  .pane { position:relative; width:100%; height:100%; border:1px solid #3c3836; border-radius:4px; overflow:hidden; background:var(--term); color:var(--term-fg);
+    font:11px/1.45 ui-monospace,"JetBrains Mono",monospace; transition:box-shadow .12s, outline-color .12s; outline:2px solid transparent; }
+  .pane.focus { border-color:var(--blue); }
+  .pane.hl { outline-color:var(--hl); box-shadow:0 0 0 4px color-mix(in srgb, var(--hl) 30%, transparent); }
+  .ph { display:flex; justify-content:space-between; gap:6px; padding:1px 6px; background:#282828; color:#a89984; font-size:10px; }
+  .pb { padding:4px 6px; white-space:pre; overflow:hidden; }
+  .pb .dim { color:var(--term-dim); }
+  .float .pane { box-shadow:0 8px 24px rgba(0,0,0,.5); border-color:var(--violet); }
+  .lbox { position:absolute; left:0; top:17px; right:0; bottom:0; background:repeating-linear-gradient(45deg,#2a2a2a 0 6px,#1d1d1d 6px 12px); }
+  .lbox .in { position:absolute; left:0; top:0; background:var(--term); border-right:1px dashed var(--amber); border-bottom:1px dashed var(--amber); padding:4px 6px; white-space:pre; overflow:hidden; }
+  .tag { position:absolute; right:6px; bottom:6px; font:600 10px system-ui; padding:2px 6px; border-radius:4px; }
+  .tag.warn { background:var(--amber); color:#000; } .tag.bad { background:var(--red); color:#fff; } .tag.info { background:var(--blue); color:#fff; } .tag.ok { background:var(--green); color:#fff; }
+  .ghost .pane, .pane.ghost { opacity:.35; border-style:dashed; }
+  .empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--term-dim); font:12px ui-monospace,monospace; text-align:center; padding:20px; }
+  .banner { padding:6px 10px; font-size:.8rem; border-top:1px solid var(--line); }
+  .banner.warn { background:var(--amber-bg); } .banner.bad { background:var(--red-bg); } .banner.info { background:var(--blue-bg); } .banner.ok { background:var(--green-bg); }
+  .notes { margin-top:16px; max-width:1100px; }
+  .notes li { margin-bottom:4px; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:.8rem; color:var(--muted); margin-top:8px; }
+  .legend span { display:flex; gap:5px; align-items:center; }
+  table { border-collapse:collapse; width:100%; font-size:.86rem; margin-top:10px; }
+  th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  tr.row { cursor:pointer; } tr.row:hover { background:var(--grey-bg); }
+  h3.sec { margin:36px 0 4px; font-size:1.05rem; }
+  kbd { font:.8em ui-monospace,monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>This Rex server in Rex.app and in Herdr</h1>
+  <p>Left: the Mac’s Rex.app connected to this laptop’s Rex server. Right: the same server mirrored into Herdr by <code>rex-herdr-cli</code>, as <code>docs/SPEC.md</code> describes it.
+  Both are <strong>schematics</strong> drawn from Rex’s API model, not screenshots. The first scenario uses the live server state read on 2 Dec 2026, 19:2x. The rest are built on it.
+  Hover a pane to highlight the same Rex block on the other side. <kbd>↑</kbd> <kbd>↓</kbd> step through scenarios.</p>
+  <div class="legend" id="legend"></div>
+</header>
+<div class="app">
+  <nav id="nav"></nav>
+  <main>
+    <div id="view"></div>
+    <h3 class="sec">All scenarios at a glance</h3>
+    <p style="color:var(--muted);margin:0;font-size:.88rem">Click a row to open it.</p>
+    <table id="summary"></table>
+  </main>
+</div>
+
+<script>
+// ───────────── Status and verdict vocab ─────────────
+const STATUS = {
+  live:   ['Live state', 'var(--green)'],
+  agreed: ['Agreed in spec', 'var(--blue)'],
+  def:    ['Spec default, to discuss', 'var(--violet)'],
+  open:   ['Open question', 'var(--amber)'],
+  newq:   ['New, not in spec', 'var(--red)'],
+};
+const VERDICT = {
+  same:   ['Looks the same', 'var(--green)'],
+  differs:['Looks different', 'var(--amber)'],
+  hidden: ['Not shown in Herdr', 'var(--red)'],
+  na:     ['Herdr-only effect', 'var(--muted)'],
+};
+const chip = ([t, c]) => `<span class="chip" style="color:${c};border-color:${c}">${t}</span>`;
+
+// ───────────── Blocks (terminal contents) ─────────────
+const B = {
+  pi:   { t:'pi', sz:'161×96', l:['…use a separate private Git repo','for MEMORY.md instead.','<span class=dim>──────────── ~ ────────────</span>','<span class=dim>37K (7.4%) • 18 tok/s  gpt-6.2-sol</span>'] },
+  sh:   { t:'shell', sz:'327×96', l:['<span class=dim>~</span>','❯ '] },
+  nvim: { t:'nvim', sz:'98×96', l:[' 1 fn main() -> Result<()> {',' 2     let s = connect()?;',' 3     attach(&s, block)?;',' 4 }','<span class=dim>~</span>','<span class=dim>NORMAL  src/main.rs   3:5</span>'] },
+  claude:{ t:'claude', sz:'62×47', l:['> refactor attach.rs','● Reading 3 files…','● Editing attach.rs'] },
+  logs: { t:'cargo watch', sz:'62×48', l:['<span class=dim>[Running]</span> cargo test','test ws::hello ... ok','test ws::resume ... ok'] },
+  git:  { t:'lazygit', sz:'90×30', l:['┌ Files ─────────┐',' M src/attach.rs',' ? src/sync.rs','└────────────────┘'] },
+  tun:  { t:'tunnel :5173', sz:'', l:[], creator:'com.superlogical.tunnel' },
+  dev1: { t:'pi (dev)', sz:'140×50', l:['Running cargo build on dev…'] },
+};
+
+// ───────────── Layout helpers ─────────────
+const L = b => ({ b });
+const H = (r, a, c) => ({ d:'h', r, a, c });   // a | c
+const V = (r, a, c) => ({ d:'v', r, a, c });   // a over c
+function place(n, x, y, w, h, out = []) {
+  if (!n) return out;
+  if (n.b) { out.push({ b:n.b, x, y, w, h }); return out; }
+  if (n.d === 'h') { place(n.a, x, y, w*n.r, h, out); place(n.c, x + w*n.r, y, w*(1-n.r), h, out); }
+  else             { place(n.a, x, y, w, h*n.r, out); place(n.c, x, y + h*n.r, w, h*(1-n.r), out); }
+  return out;
+}
+
+// pane flags: lbox:{w,h,label}, tag:[kind,text], ghost, lines (override), title, sz, placeholder
+function paneHTML(b, f = {}, focus) {
+  const blk = B[b] || { t:b, sz:'', l:[] };
+  const title = f.title ?? blk.t, sz = f.sz ?? blk.sz, lines = f.lines ?? blk.l;
+  let body;
+  if (f.lbox) {
+    body = `<div class="lbox"><div class="in" style="width:${f.lbox.w}%;height:${f.lbox.h}%">${lines.join('\n')}</div></div>`;
+  } else if (f.placeholder) {
+    body = `<div class="empty">${f.placeholder}</div>`;
+  } else {
+    body = `<div class="pb">${lines.join('\n')}</div>`;
+  }
+  const tag = f.tag ? `<span class="tag ${f.tag[0]}">${f.tag[1]}</span>` : '';
+  return `<div class="pane ${focus ? 'focus' : ''} ${f.ghost ? 'ghost' : ''}" data-b="${b}">
+    <div class="ph"><span>${title}</span><span>${sz}</span></div>${body}${tag}</div>`;
+}
+
+function stageHTML(v) {
+  let h = '';
+  if (v.empty) return `<div class="stage"><div class="empty">${v.empty}</div></div>`;
+  const P = v.panes || {};
+  const cells = v.zoom ? [{ b:v.zoom, x:0, y:0, w:1, h:1 }] : place(v.layout, 0, 0, 1, 1);
+  for (const c of cells)
+    h += `<div class="cell" style="left:${c.x*100}%;top:${c.y*100}%;width:${c.w*100}%;height:${c.h*100}%">${paneHTML(c.b, P[c.b], c.b === v.focus)}</div>`;
+  for (const fl of (v.floats || [])) {
+    if (fl.min) continue;
+    const [x, y, w, hh] = fl.bounds;
+    for (const c of place(fl.layout, x, y, w, hh))
+      h += `<div class="cell float" style="left:${c.x*100}%;top:${c.y*100}%;width:${c.w*100}%;height:${c.h*100}%">${paneHTML(c.b, P[c.b], c.b === v.focus)}</div>`;
+  }
+  return `<div class="stage">${h}</div>`;
+}
+const tabsHTML = tabs => tabs.map(t => `<span class="tab ${t.on ? 'on' : ''}">${t.label}${t.badge ? `<span class="badge">${t.badge}</span>` : ''}</span>`).join('');
+const banner = b => b ? `<div class="banner ${b[0]}">${b[1]}</div>` : '';
+
+function rexHTML(v) {
+  const sessions = (v.sessions || [{ label:'demo-session', on:true }]).map(s => `<span class="sess ${s.on ? 'on' : ''}">${s.label}</span>`).join('');
+  return `<div class="frame">
+    <div class="bar"><span class="lights"><i></i><i></i><i></i></span>${sessions}<span style="flex:1"></span><span style="color:var(--muted)">${v.server || 'laptop · local'}</span></div>
+    <div class="bar">${tabsHTML(v.tabs)}</div>
+    ${stageHTML(v)}${banner(v.banner)}</div>`;
+}
+function herdrHTML(v) {
+  const ws = (v.ws || []).map(w => `<div class="ws ${w.on ? 'on' : ''} ${w.off ? 'off' : ''}"><span class="k ${w.rex ? 'rex' : 'plain'}">${w.rex ? 'rex' : 'herdr'}</span>${w.label}</div>`).join('');
+  return `<div class="frame herdr">
+    <div class="sidebar"><div class="hd">Workspaces</div>${ws}</div>
+    <div><div class="bar"><span style="color:var(--muted)">herdr · default session</span><span style="flex:1"></span><span style="color:var(--muted)">${(v.ws || []).find(w => w.on)?.label || ''}</span></div>
+    <div class="bar">${tabsHTML(v.tabs)}</div>${stageHTML(v)}${banner(v.banner)}</div></div>`;
+}
+
+// ───────────── Base views (live state) ─────────────
+const WIN1 = 'Window 1a2b3c4d', WIN2 = 'Shell';
+const WS = (extra = {}) => [
+  { label:'rex-herdr-cli' },
+  { label:'laptop/demo-session', rex:true, on:true, ...extra },
+];
+const rexBase = (o = {}) => ({ tabs:[{ label:WIN1, on:true }, { label:WIN2 }], layout:L('pi'), focus:'pi', ...o });
+const herdrBase = (o = {}) => ({ ws:WS(), tabs:[{ label:WIN1, on:true }, { label:WIN2 }], layout:L('pi'), focus:'pi', ...o });
+const BIG = H(0.6, L('nvim'), V(0.5, L('claude'), L('logs')));
+
+// ───────────── Scenarios ─────────────
+const S = [
+// Today
+{ id:'live', g:'Today', t:'This server right now', st:'live', v:'same', spec:'§5', issue:'011',
+  what:'One session, <code>demo-session</code>, with two windows that each hold one terminal: pi in <code>Window 1a2b3c4d</code>, and an idle shell in <code>Shell</code>. Herdr gets one new workspace for the session, next to your existing <code>rex-herdr-cli</code> workspace.',
+  rex: rexBase(), herdr: herdrBase(),
+  notes:[
+    '<code>Window 1a2b3c4d</code> is a label Rex made up for an unnamed window. Herdr shows the same label. We could shorten it, but changing labels would break "Rex is the source of truth" (§2).',
+    'Your <code>rex-herdr-cli</code> workspace is a plain Herdr workspace. <code>sync</code> never touches it (§5).',
+    'Rex.app on the MacBook Pro was connected over Tailscale but shows <em>connection lost</em>. Neither block has an owner, so their sizes (161×96 and 327×96) are whatever was last set, probably by the Mac (14×28 px cells).',
+  ] },
+{ id:'other-tab', g:'Today', t:'Second window active', st:'agreed', v:'same', spec:'§5', issue:'011',
+  what:'The same session with <code>Shell</code> as the active window. Each Rex window is one Herdr tab, in the same order.',
+  rex: rexBase({ tabs:[{ label:WIN1 }, { label:WIN2, on:true }], layout:L('sh'), focus:'sh' }),
+  herdr: herdrBase({ tabs:[{ label:WIN1 }, { label:WIN2, on:true }], layout:L('sh'), focus:'sh' }),
+  notes:['See <em>Active window and focus</em> for whether switching tabs on one side should switch them on the other.'] },
+
+// Layout
+{ id:'splits', g:'Layout', t:'Nested splits and ratios', st:'agreed', v:'same', spec:'§1, §3.2', issue:'011',
+  what:'A window split 60/40, with the right side split again top and bottom. Rex sends each split as a direction plus a ratio. Herdr builds the same tree and sets ratios with <code>layout.set_split_ratio</code>.',
+  rex: rexBase({ tabs:[{ label:'code', on:true }, { label:WIN2 }], layout:BIG, focus:'nvim' }),
+  herdr: herdrBase({ tabs:[{ label:'code', on:true }, { label:WIN2 }], layout:BIG, focus:'nvim' }),
+  notes:[
+    'Both sides round ratios to whole cells, and their cell sizes differ, so a border can sit one column apart. That is cosmetic.',
+    'Herdr’s minimum pane size may be bigger than Rex’s. A tiny Rex pane could get clamped in Herdr. To verify in M2.',
+  ] },
+{ id:'focus', g:'Layout', t:'Active window and focus', st:'newq', v:'differs', spec:'not covered', issue:'011',
+  what:'Rex stores <em>one</em> active window and one focused block per session (<code>active_window_id</code>, <code>focused_block_id</code>) and shares them with every client. If you switch tabs on the Mac, should Herdr switch too?',
+  variants:[
+    { name:'Follow Rex', rex: rexBase({ tabs:[{ label:WIN1 }, { label:WIN2, on:true }], layout:L('sh'), focus:'sh', banner:['info','You switch to <b>Shell</b> on the Mac.'] }),
+      herdr: herdrBase({ tabs:[{ label:WIN1 }, { label:WIN2, on:true }], layout:L('sh'), focus:'sh', banner:['warn','Herdr jumps to <b>Shell</b> too, even if you were typing in pi on the laptop.'] }) },
+    { name:'Herdr keeps its own', rex: rexBase({ tabs:[{ label:WIN1 }, { label:WIN2, on:true }], layout:L('sh'), focus:'sh', banner:['info','You switch to <b>Shell</b> on the Mac.'] }),
+      herdr: herdrBase({ banner:['ok','Herdr stays on pi. Switching tabs in Herdr doesn’t call <code>session.focus_window</code>.'] }) },
+  ],
+  notes:['Recommendation: Herdr keeps its own tab and pane focus, and never sends focus changes to Rex. The two devices are usually used by one person in different places, and following focus would make either screen jump around. Add this to the spec.'] },
+{ id:'zoom', g:'Layout', t:'Zoomed block', st:'def', v:'same', spec:'§6', issue:'012',
+  what:'nvim zoomed to fill its window. Rex’s other blocks keep their sizes underneath. Mirrored both ways: <code>session.zoom_block</code> ↔ Herdr <code>pane.zoom</code>.',
+  rex: rexBase({ tabs:[{ label:'code', on:true }, { label:WIN2 }], layout:BIG, zoom:'nvim', focus:'nvim', panes:{ nvim:{ tag:['info','zoomed'] } } }),
+  herdr: herdrBase({ tabs:[{ label:'code', on:true }, { label:WIN2 }], layout:BIG, zoom:'nvim', focus:'nvim', panes:{ nvim:{ tag:['info','zoomed'] } } }),
+  notes:['Rex can also zoom a block from a floating layer. Since floating layers aren’t mirrored, that zoom can’t be either; Herdr would show the tiled layout unzoomed.'] },
+{ id:'float', g:'Layout', t:'Floating layer', st:'def', v:'hidden', spec:'§6', issue:'—',
+  what:'lazygit opened in a floating layer above the window. Floating layers aren’t mirrored in v1, so Herdr shows the tiled layout only. The block keeps running in Rex.',
+  variants:[
+    { name:'Visible float',
+      rex: rexBase({ tabs:[{ label:'code', on:true }, { label:WIN2 }], layout:BIG, focus:'git', floats:[{ bounds:[0.2,0.15,0.6,0.6], layout:L('git') }] }),
+      herdr: herdrBase({ tabs:[{ label:'code', on:true, badge:'+1 floating' }, { label:WIN2 }], layout:BIG, focus:'nvim', banner:['warn','lazygit isn’t visible. Suggested: a <b>+1 floating</b> badge on the tab so it isn’t silently missing.'] }) },
+    { name:'Minimized float',
+      rex: rexBase({ tabs:[{ label:'code', on:true }, { label:WIN2 }], layout:BIG, focus:'nvim', floats:[{ bounds:[0.2,0.15,0.6,0.6], layout:L('git'), min:true }], banner:['info','Minimized: Rex.app doesn’t draw it, but it keeps running.'] }),
+      herdr: herdrBase({ tabs:[{ label:'code', on:true, badge:'+1 floating' }, { label:WIN2 }], layout:BIG, focus:'nvim' }) },
+  ],
+  notes:['Open question 8: map floating layers to Herdr popups or plugin panes later?', 'If Rex focus is inside a floating layer, Herdr should still focus a tiled pane. Typing in Herdr must never go to a block you can’t see.'] },
+{ id:'detached', g:'Layout', t:'Detached block', st:'def', v:'hidden', spec:'§6', issue:'—',
+  what:'A block taken out of its window with <code>session.detach_block</code>. It keeps running but has no place in any window. <code>session.view</code> leaves it out; only <code>session.list_blocks</code> lists it.',
+  rex: rexBase({ tabs:[{ label:WIN1, on:true }, { label:WIN2 }], layout:L('pi'), banner:['info','<code>cargo watch</code> is detached and still running. How Rex.app lists detached blocks is unverified.'] }),
+  herdr: herdrBase({ banner:['warn','Not shown. Only <code>rex-herdr-cli ls</code> lists it, as <code>detached</code>.'] }),
+  notes:['Matters more if closing a Herdr pane <em>detaches</em> instead of closes (see <em>Closing a pane</em>): detached agents would pile up out of sight. Then Herdr needs a way to list and re-place them.'] },
+{ id:'nowin', g:'Layout', t:'Session with no windows', st:'newq', v:'differs', spec:'not covered', issue:'011',
+  what:'A Rex session can exist with no windows, for example after its last window closes or when every block is detached. A Herdr workspace probably always has at least one tab.',
+  rex: rexBase({ tabs:[], empty:'Session <b>demo-session</b> has no windows' }),
+  herdr: herdrBase({ tabs:[{ label:'(no windows)', on:true }], empty:'Placeholder tab, not running anything.<br>Suggested: show this, or hide the workspace.' }),
+  notes:['Check whether Herdr allows an empty workspace (M2).'] },
+{ id:'nonterm', g:'Layout', t:'Non-terminal block', st:'newq', v:'differs', spec:'not covered', issue:'005',
+  what:'This server also has block creators that aren’t terminals: <code>com.superlogical.fs</code>, <code>com.superlogical.tunnel</code> and <code>com.superlogical.onboarding</code>. <code>rex-herdr-cli attach</code> only speaks <code>rex.data.terminal.v1</code>.',
+  rex: rexBase({ tabs:[{ label:WIN1, on:true }, { label:WIN2 }], layout:H(0.6, L('pi'), L('tun')), panes:{ tun:{ placeholder:'Rex.app UI for the tunnel<br>(not a terminal)' } } }),
+  herdr: herdrBase({ layout:H(0.6, L('pi'), L('tun')), panes:{ tun:{ placeholder:'com.superlogical.tunnel<br>not a terminal: open it in Rex.app', tag:['warn','placeholder'] } } }),
+  notes:['Suggested: keep the layout correct with a placeholder pane that names the block kind, instead of leaving a gap or crashing <code>attach</code>.'] },
+
+// Size and ownership
+{ id:'own', g:'Size and ownership', t:'Who decides the terminal size', st:'def', v:'differs', spec:'§7', issue:'007',
+  what:'A terminal has one size. While a client owns the block, the terminal takes that client’s size. The Herdr pane here is smaller than the Mac’s (118×52 vs 161×96; illustrative numbers).',
+  variants:[
+    { name:'Herdr owns',
+      rex: rexBase({ panes:{ pi:{ sz:'118×52', lbox:{ w:73, h:54 }, tag:['warn','letterboxed'] } } }),
+      herdr: herdrBase({ panes:{ pi:{ sz:'118×52', tag:['ok','owner'] } } }),
+      notes:['Mac sees the terminal at Herdr’s size, with empty space around it, until it takes ownership back.'] },
+    { name:'Mac owns',
+      rex: rexBase({ panes:{ pi:{ tag:['ok','owner'] } } }),
+      herdr: herdrBase({ panes:{ pi:{ sz:'161×96 in 118×52', tag:['bad','cropped'], lines:['…use a separate private Git repo for MEMOR','<span class=dim>(right and bottom cut off)</span>'] } } }),
+      notes:['Herdr pane is smaller than the terminal, so the right and bottom are cut off. nvim’s status line and pi’s input box are at the bottom, so this is unusable.'] },
+    { name:'Nobody owns',
+      rex: rexBase({ panes:{ pi:{ sz:'118×52 ↔ 161×96', tag:['warn','size flips'] } } }),
+      herdr: herdrBase({ panes:{ pi:{ sz:'118×52 ↔ 161×96', tag:['warn','size flips'] } } }),
+      notes:['With no owner, any resize applies at once, so the last client to resize wins. Each resize makes nvim and pi redraw on both screens.'] },
+  ],
+  notes:['Spec default: Herdr takes ownership on focus or attach (open question 4). Rex.app’s own behaviour when it is connected and not the owner is unverified.'] },
+{ id:'takeback', g:'Size and ownership', t:'Mac takes ownership back', st:'open', v:'differs', spec:'§7', issue:'007',
+  what:'You walk to the Mac and type in the same block. Rex.app claims it, Herdr gets <code>block_owner_changed</code> (reason <code>take</code>), and the terminal goes back to 161×96.',
+  rex: rexBase({ panes:{ pi:{ tag:['ok','owner'] } }, banner:['info','Mac typing → takes ownership.'] }),
+  herdr: herdrBase({ panes:{ pi:{ sz:'161×96 in 118×52', tag:['bad','cropped'] } }, banner:['warn','Until Herdr reclaims it (e.g. on next focus), the pane is cropped.'] }),
+  notes:['Options: reclaim on next keypress or focus in Herdr, or show a "Mac owns this, press a key to take it" line instead of a cropped screen.', 'Ping-pong risk: two clients that both reclaim on focus keep stealing from each other.'] },
+
+// Lifecycle
+{ id:'close', g:'Lifecycle', t:'Closing a pane in Herdr', st:'open', v:'same', spec:'§5', issue:'012',
+  what:'You close the pi pane in Herdr. Rex decides first, then both sides update from Rex’s events.',
+  variants:[
+    { name:'Close (spec default)',
+      rex: rexBase({ tabs:[{ label:WIN2, on:true }], layout:L('sh'), focus:'sh', banner:['bad','pi is <b>killed</b> on the Mac too. Undo with <code>client.undo_close</code> for a short time.'] }),
+      herdr: herdrBase({ tabs:[{ label:WIN2, on:true }], layout:L('sh'), focus:'sh', banner:['bad','Agent process ended. Its last window closed, so the tab went too.'] }) },
+    { name:'Detach',
+      rex: rexBase({ tabs:[{ label:WIN2, on:true }], layout:L('sh'), focus:'sh', banner:['warn','pi leaves the Mac’s screen too, but keeps running, detached.'] }),
+      herdr: herdrBase({ tabs:[{ label:WIN2, on:true }], layout:L('sh'), focus:'sh', banner:['warn','Hidden, still running. Needs a way to re-place it (see Detached block).'] }) },
+  ],
+  notes:['Either way the Mac changes too, because Rex is the source of truth. A "Herdr-only hide" isn’t possible without breaking that.', 'Open question 3. For long-running agents, a confirmation or detach-by-default is safer.'] },
+{ id:'macclose', g:'Lifecycle', t:'Mac closes a block, window or session', st:'agreed', v:'same', spec:'§2, §3.1', issue:'010',
+  what:'You close the Shell window on the Mac. Rex sends <code>window_closed</code> and the block’s data stream ends with close code 4000.',
+  rex: rexBase({ tabs:[{ label:WIN1, on:true }] }),
+  herdr: herdrBase({ tabs:[{ label:WIN1, on:true }] }),
+  notes:['Closing the whole session removes the Herdr workspace.', '<code>attach</code> exits cleanly on 4000, and <code>sync</code> removes the pane, so there’s no "[process exited]" leftover.'] },
+{ id:'exit', g:'Lifecycle', t:'Program exits, block stays', st:'newq', v:'differs', spec:'§8', issue:'006',
+  what:'You quit pi with <code>/exit</code>. Rex sends <code>child_exited</code> with the exit code, but the block and its stream stay open until something closes the block.',
+  rex: rexBase({ panes:{ pi:{ lines:['$ pi','… bye','<span class=dim>[exited 0]</span>'], tag:['info','exited'] } }, banner:['info','How Rex.app shows an exited block is unverified.'] }),
+  herdr: herdrBase({ panes:{ pi:{ lines:['$ pi','… bye','<span class=dim>[rex: program exited with code 0]</span>'], tag:['info','exited'] } } }),
+  notes:['Suggested: <code>attach</code> prints one dim line and keeps the pane, matching Rex. Closing it is then a normal pane close.'] },
+{ id:'race', g:'Lifecycle', t:'Both sides change at once', st:'agreed', v:'same', spec:'§2', issue:'012',
+  what:'At the same moment, you split pi on the Mac and close pi in Herdr. Rex applies them in its own order and both clients follow its events.',
+  rex: rexBase({ tabs:[{ label:WIN2, on:true }], layout:L('sh'), focus:'sh', banner:['info','Rex got the close first; the split failed because pi was already gone.'] }),
+  herdr: herdrBase({ tabs:[{ label:WIN2, on:true }], layout:L('sh'), focus:'sh', banner:['ok','Herdr never changed its own layout first, so there is nothing to undo.'] }),
+  notes:['Herdr briefly shows the pane after you close it, until Rex’s event arrives. On the local socket that’s milliseconds; over Tailscale it could be visible.'] },
+{ id:'rename', g:'Lifecycle', t:'Renaming', st:'agreed', v:'same', spec:'§5', issue:'012',
+  what:'You rename the session to <code>rex-herdr-cli</code> and window 1 to <code>agent</code>, from either side.',
+  rex: rexBase({ sessions:[{ label:'rex-herdr-cli', on:true }], tabs:[{ label:'agent', on:true }, { label:WIN2 }] }),
+  herdr: herdrBase({ ws:[{ label:'rex-herdr-cli' }, { label:'laptop/rex-herdr-cli', rex:true, on:true }], tabs:[{ label:'agent', on:true }, { label:WIN2 }] }),
+  notes:['The Rex workspace now has the same name as your plain <code>rex-herdr-cli</code> workspace. The <code>laptop/</code> prefix and the <b>rex</b> marker keep them apart.'] },
+{ id:'herdrnative', g:'Lifecycle', t:'Herdr-only action in a Rex workspace', st:'newq', v:'differs', spec:'not covered', issue:'011',
+  what:'Before M3, Herdr actions don’t reach Rex. You press Herdr’s split key inside the Rex workspace and get a plain shell pane that Rex doesn’t know about.',
+  rex: rexBase({ banner:['info','No change.'] }),
+  herdr: herdrBase({ layout:H(0.5, L('pi'), L('local')), panes:{ local:{ title:'local shell (not Rex)', sz:'', lines:['❯ '], tag:['warn','unmanaged'] } } }),
+  notes:['Options for M2: leave unmanaged panes alone, or have <code>sync</code> close them on the next rebuild. From M3 the split becomes <code>session.new_split</code>.'] },
+
+// Connections and restarts
+{ id:'drop', g:'Connections and restarts', t:'Network drop', st:'agreed', v:'differs', spec:'§3.1', issue:'010',
+  what:'The laptop loses its connection to a remote server. Rex keeps the stream running for 60 s.',
+  variants:[
+    { name:'Under 60 s',
+      rex: rexBase({ banner:['ok','Unaffected; Rex.app has its own connection.'] }),
+      herdr: herdrBase({ panes:{ pi:{ tag:['warn','reconnecting…'] } }, banner:['ok','RESUME continues from the last byte. No repaint, nothing missed.'] }) },
+    { name:'Over 60 s',
+      rex: rexBase({ banner:['ok','Unaffected.'] }),
+      herdr: herdrBase({ panes:{ pi:{ tag:['info','repainted'] } }, banner:['warn','Resume window expired. <code>attach</code> starts over and repaints (Plan A). Output during the gap is only in scrollback.'] }) },
+  ],
+  notes:['For the local socket this mostly can’t happen, except when the Rex server restarts.'] },
+{ id:'syncdown', g:'Connections and restarts', t:'sync daemon stops', st:'def', v:'differs', spec:'§5', issue:'011',
+  what:'<code>rex-herdr-cli sync</code> crashes. Each pane’s <code>attach</code> is a separate process, so the terminals keep working, but the layout stops following Rex.',
+  rex: rexBase({ tabs:[{ label:WIN1, on:true }, { label:WIN2 }, { label:'new' }], banner:['info','You open a new window on the Mac.'] }),
+  herdr: herdrBase({ banner:['warn','No <b>new</b> tab appears. On restart, <code>sync</code> rebuilds the workspace from Rex.'] }),
+  notes:['Suggested: show sync health somewhere visible, such as a Herdr workspace status or a plugin indicator (issue 014).'] },
+{ id:'herdrrestart', g:'Connections and restarts', t:'Herdr restarts', st:'def', v:'na', spec:'§5', issue:'011',
+  what:'Herdr quits. Every <code>attach</code> process ends with it, but nothing in Rex changes: the Mac sees no difference and the programs keep running.',
+  rex: rexBase({ banner:['ok','No change. Ownership falls back to nobody when Herdr’s connection drops (reason <code>lost</code>).'] }),
+  herdr: herdrBase({ banner:['info','On restart, <code>sync</code> rebuilds the same workspaces, tabs and panes, and each pane repaints.'] }),
+  notes:['Herdr’s pane IDs change after a rebuild, which is why the Rex ↔ Herdr mapping table is rebuilt, not saved.'] },
+{ id:'rexrestart', g:'Connections and restarts', t:'Rex server restarts', st:'open', v:'same', spec:'not covered', issue:'010',
+  what:'The Rex server restarts and restores its sessions; the view revision jumps ahead. Both clients reconnect.',
+  rex: rexBase({ banner:['warn','Reconnecting, then restored.'] }),
+  herdr: herdrBase({ panes:{ pi:{ tag:['warn','reconnecting…'] } }, banner:['warn','Old stream tokens are gone, so each pane re-attaches and repaints.'] }),
+  notes:['To verify: do block IDs survive a restart, and do the programs (pi) survive, or only the layout?'] },
+{ id:'multi', g:'Connections and restarts', t:'Several servers', st:'open', v:'differs', spec:'§4, §5', issue:'013',
+  what:'M4: this laptop and <code>dev</code> both have a session named <code>demo-session</code>. Rex.app connects to one server at a time per window (to verify). Herdr shows them all, prefixed by server.',
+  rex: rexBase({ server:'dev · Tailscale', sessions:[{ label:'demo-session', on:true }], tabs:[{ label:WIN1, on:true }], layout:L('dev1'), focus:'dev1', banner:['info','Showing the <b>dev</b> server.'] }),
+  herdr: { ws:[{ label:'rex-herdr-cli' }, { label:'laptop/demo-session', rex:true }, { label:'dev/demo-session', rex:true, on:true }, { label:'mbp/notes', rex:true, off:true }],
+    tabs:[{ label:WIN1, on:true }], layout:L('dev1'), focus:'dev1', banner:['warn','The MacBook server is unreachable: its workspace is shown greyed out, or hidden (open question 2).'] },
+  notes:['Open questions 1 and 2: where the server list lives, and whether all servers share one Herdr.'] },
+
+// Input and output
+{ id:'clip', g:'Input and output', t:'Copy from nvim on a remote server', st:'agreed', v:'differs', spec:'§3.1', issue:'009',
+  what:'You yank with <code>"+y</code> in nvim on <code>dev</code>. nvim sends OSC 52; Rex turns it into a <code>clipboard_written</code> event.',
+  rex: rexBase({ server:'dev · Tailscale', layout:L('nvim'), focus:'nvim', tabs:[{ label:'code', on:true }], banner:['warn','If Rex.app is attached too, the Mac’s clipboard probably gets it as well (to verify).'] }),
+  herdr: herdrBase({ ws:[{ label:'rex-herdr-cli' }, { label:'dev/demo-session', rex:true, on:true }], layout:L('nvim'), focus:'nvim', tabs:[{ label:'code', on:true }], banner:['ok','<code>attach</code> calls <code>wl-copy</code>, so Super+V works anywhere on the laptop.'] }),
+  notes:['Rex doesn’t pass on OSC 52 <em>read</em> requests, so a program can’t read your clipboard; paste must come from your side (Super+V).'] },
+{ id:'drag', g:'Input and output', t:'Drag an image in', st:'agreed', v:'differs', spec:'§3.1', issue:'009, 013',
+  what:'You drag <code>~/Pictures/diagram.png</code> into the pi pane. The terminal pastes the file’s path.',
+  variants:[
+    { name:'Local server', rex: rexBase(),
+      herdr: herdrBase({ panes:{ pi:{ lines:['> /home/me/Pictures/diagram.png'] } }, banner:['ok','Path forwarded as a normal paste. pi can open it because it runs on the same machine.'] }) },
+    { name:'Remote server', rex: rexBase({ server:'dev · Tailscale', layout:L('dev1'), focus:'dev1' }),
+      herdr: herdrBase({ ws:[{ label:'rex-herdr-cli' }, { label:'dev/demo-session', rex:true, on:true }], layout:L('dev1'), focus:'dev1',
+        panes:{ dev1:{ lines:['> /home/ubuntu/.cache/rex/uploads/diagram.png'], tag:['info','uploaded'] } }, banner:['ok','The local path doesn’t exist on dev, so <code>attach</code> uploads the file and Rex types the remote path.'] }) },
+  ],
+  notes:['Pasted text that only looks like a path, but isn’t an existing local file, is pasted unchanged.'] },
+{ id:'agentstatus', g:'Input and output', t:'Herdr agent status', st:'newq', v:'differs', spec:'not covered', issue:'008',
+  what:'Herdr detects agents (pi, Claude) by the pane’s process and shows idle/working state. In a Rex pane the process is <code>rex-herdr-cli attach</code>, and the agent runs inside Rex, so Herdr can’t see it.',
+  rex: rexBase(),
+  herdr: herdrBase({ panes:{ pi:{ title:'rex-herdr-cli attach', tag:['warn','agent: unknown'] } }, banner:['warn','<code>herdr agent list</code> wouldn’t list it, and cross-machine prompting (AGENTS.md) wouldn’t reach it.'] }),
+  notes:['Possible fix: <code>attach</code> reports the agent itself through Herdr’s <code>pane.report_agent</code> API, using Rex’s <code>title_changed</code> events or process info. Worth checking early, since you rely on Herdr agent controls.'] },
+{ id:'notify', g:'Input and output', t:'Titles, bells and notifications', st:'newq', v:'differs', spec:'§10 (events only)', issue:'009',
+  what:'The spec lists <code>title_changed</code>, <code>bell</code> and <code>desktop_notification</code> but not what Herdr should do with them.',
+  rex: rexBase({ panes:{ pi:{ title:'π - rex-herdr-cli', tag:['info','🔔'] } }, banner:['info','Rex.app shows the title and alerts on the Mac.'] }),
+  herdr: herdrBase({ panes:{ pi:{ title:'π - rex-herdr-cli', tag:['info','🔔'] } }, banner:['warn','Suggested: title → write OSC 2 to the pane; bell → write BEL; notification → OSC 9/777 or <code>notify-send</code>.'] }),
+  notes:['A notification from a block could show on both the Mac and the laptop at once.'] },
+{ id:'theme', g:'Input and output', t:'Colours', st:'newq', v:'differs', spec:'§8 mentions theme', issue:'006',
+  what:'Rex sends the owner’s colours as a <code>theme</code> message. Herdr has its own desktop theme.',
+  rex: rexBase({ banner:['info','Mac’s theme colours.'] }),
+  herdr: herdrBase({ banner:['warn','Suggested: ignore Rex’s theme and use Herdr’s, and send ours with <code>terminal.set_theme</code> while we own the block, so programs that ask about colours get the right answer.'] }),
+  notes:['nvim and agents query the background to choose light or dark. Mismatched themes can give unreadable colours.'] },
+{ id:'scroll', g:'Input and output', t:'Scrollback and copy mode', st:'open', v:'differs', spec:'§8', issue:'006',
+  what:'Rex keeps the full scrollback on the server. Herdr’s own scrollback only has what <code>attach</code> printed since it started.',
+  rex: rexBase({ banner:['ok','Scrolls the full server-side history.'] }),
+  herdr: herdrBase({ banner:['warn','Has the repaint (which can include scrollback via <code>terminal.format</code>) plus everything since. After a re-attach, history may appear twice.'] }),
+  notes:['Decide in M1 whether the repaint includes scrollback or only the visible screen. Large scrollbacks need <code>max_bytes</code> and <code>blob_read</code>.'] },
+];
+
+// ───────────── Rendering ─────────────
+let cur = 0, varIdx = {};
+const byGroup = {};
+S.forEach((s, i) => (byGroup[s.g] ||= []).push(i));
+
+function renderNav() {
+  let h = '';
+  for (const g in byGroup) {
+    h += `<h3>${g}</h3>`;
+    for (const i of byGroup[g]) {
+      const s = S[i];
+      h += `<button data-i="${i}" class="${i === cur ? 'on' : ''}"><span class="dot" style="background:${VERDICT[s.v][1]}"></span><span class="t">${s.t}</span></button>`;
+    }
+  }
+  nav.innerHTML = h;
+  nav.querySelectorAll('button').forEach(b => b.onclick = () => go(+b.dataset.i));
+}
+
+function render() {
+  const s = S[cur];
+  const vi = varIdx[s.id] || 0;
+  const v = s.variants ? s.variants[vi] : s;
+  const notes = s.variants ? [...(v.notes || []), ...(s.notes || [])] : (s.notes || []);
+  view.innerHTML = `
+    <div class="meta"><h2>${s.t}</h2>${chip(VERDICT[s.v])}${chip(STATUS[s.st])}
+      <span style="color:var(--muted);font-size:.8rem">Spec ${s.spec} · issue ${s.issue}</span></div>
+    <p class="what">${s.what}</p>
+    ${s.variants ? `<div class="variants"><span>Compare:</span>${s.variants.map((x, j) => `<button data-j="${j}" class="${j === vi ? 'on' : ''}">${x.name}</button>`).join('')}</div>` : ''}
+    <div class="cmp">
+      <div class="side"><h4><span>Rex.app on the MacBook Pro</span><span>schematic</span></h4>${rexHTML(v.rex)}</div>
+      <div class="side"><h4><span>Herdr on this laptop, via rex-herdr-cli</span><span>schematic</span></h4>${herdrHTML(v.herdr)}</div>
+    </div>
+    ${notes.length ? `<ul class="notes">${notes.map(n => `<li>${n}</li>`).join('')}</ul>` : ''}`;
+  view.querySelectorAll('.variants button').forEach(b => b.onclick = () => { varIdx[s.id] = +b.dataset.j; render(); });
+  view.querySelectorAll('.pane[data-b]').forEach(p => {
+    const id = p.dataset.b;
+    p.onmouseenter = () => view.querySelectorAll(`.pane[data-b="${id}"]`).forEach(q => q.classList.add('hl'));
+    p.onmouseleave = () => view.querySelectorAll('.pane.hl').forEach(q => q.classList.remove('hl'));
+  });
+}
+
+function go(i) {
+  cur = Math.max(0, Math.min(S.length - 1, i));
+  history.replaceState(null, '', '#' + S[cur].id);
+  renderNav(); render();
+}
+
+function renderSummary() {
+  summary.innerHTML = `<tr><th>Scenario</th><th>Group</th><th>Result in Herdr</th><th>Status</th><th>Spec</th><th>Issue</th></tr>` +
+    S.map((s, i) => `<tr class="row" data-i="${i}"><td>${s.t}</td><td>${s.g}</td><td>${chip(VERDICT[s.v])}</td><td>${chip(STATUS[s.st])}</td><td>${s.spec}</td><td>${s.issue}</td></tr>`).join('');
+  summary.querySelectorAll('tr.row').forEach(r => r.onclick = () => { go(+r.dataset.i); scrollTo({ top:0, behavior:'smooth' }); });
+}
+
+legend.innerHTML = Object.values(VERDICT).map(([t, c]) => `<span><span class="dot" style="background:${c}"></span>${t}</span>`).join('');
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); go(cur + 1); }
+  if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); go(cur - 1); }
+});
+const start = S.findIndex(s => '#' + s.id === location.hash);
+renderSummary(); go(start < 0 ? 0 : start);
+</script>
+</body>
+</html>

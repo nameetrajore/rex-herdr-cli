@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rex-herdr-cli: the Ghostty snapshot problem</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --fg: #1f2328; --muted: #656d76; --line: #d0d7de;
+    --card: #ffffff; --blue: #2f6feb; --green: #1a7f37; --red: #cf222e;
+    --amber: #9a6700; --violet: #8250df;
+    --blue-bg: #ddf4ff; --green-bg: #dafbe1; --red-bg: #ffebe9;
+    --amber-bg: #fff8c5; --violet-bg: #fbefff; --grey-bg: #f0f2f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --fg: #e6edf3; --muted: #8b949e; --line: #30363d;
+      --card: #161b22; --blue: #58a6ff; --green: #3fb950; --red: #ff7b72;
+      --amber: #d29922; --violet: #bc8cff;
+      --blue-bg: #0c2d6b; --green-bg: #0f3a1d; --red-bg: #4c1418;
+      --amber-bg: #3b2e05; --violet-bg: #2e1a4a; --grey-bg: #21262d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 24px 96px; }
+  h1 { font-size: 1.9rem; margin: 0 0 4px; }
+  h2 { font-size: 1.3rem; margin: 56px 0 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .sub { color: var(--muted); margin: 0 0 32px; }
+  code { font: 0.88em ui-monospace, "JetBrains Mono", monospace; background: var(--grey-bg); padding: 1px 5px; border-radius: 4px; }
+  figure { margin: 24px 0; padding: 20px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 12px; }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { font-family: system-ui, sans-serif; fill: var(--fg); }
+  svg .mono { font-family: ui-monospace, monospace; }
+  svg .muted { fill: var(--muted); }
+  .tldr { background: var(--blue-bg); border-left: 4px solid var(--blue); padding: 14px 18px; border-radius: 6px; }
+  .note { background: var(--amber-bg); border-left: 4px solid var(--amber); padding: 14px 18px; border-radius: 6px; }
+  .good { background: var(--green-bg); border-left: 4px solid var(--green); padding: 14px 18px; border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>The Ghostty snapshot problem</h1>
+<p class="sub">Why <code>rex-herdr-cli attach</code> can't just pipe Rex's terminal stream into a Herdr pane, and the two ways around it. Explains §8 of <code>SPEC.md</code>.</p>
+
+<div class="tldr">
+  <strong>In one paragraph:</strong> when you join a terminal that is already running, you need to see what is
+  on its screen right now. Rex tells you by sending a <strong>binary dump of Ghostty's memory</strong>,
+  not the text-and-escape-codes that terminals understand. Rex.app can read that dump because it
+  is built on Ghostty. Herdr can't. So we either <strong>throw the dump away and ask Rex for the screen
+  in a form Herdr understands</strong> (Plan A), or <strong>decode the dump ourselves with Ghostty's
+  library</strong> (Plan B).
+</div>
+
+<!-- ───────────────────────────── 1 ───────────────────────────── -->
+<h2>1. How a terminal normally works</h2>
+<p>A program like nvim doesn't draw pixels. It writes a stream of bytes: ordinary text mixed with
+<em>escape codes</em> (VT codes) such as "move the cursor to row 5", "switch to red" or "clear the line".
+The terminal emulator reads that stream, keeps a grid of cells in memory, and draws the grid.</p>
+
+<figure>
+<svg viewBox="0 0 800 190" role="img" aria-label="Program writes VT bytes to a terminal emulator, which keeps a screen grid and draws it">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/>
+    </marker>
+  </defs>
+  <rect x="10" y="50" width="150" height="80" rx="8" fill="var(--violet-bg)" stroke="var(--violet)"/>
+  <text x="85" y="86" text-anchor="middle" font-weight="600">Program</text>
+  <text x="85" y="108" text-anchor="middle" class="muted" font-size="13">nvim, pi, claude…</text>
+
+  <line x1="160" y1="90" x2="300" y2="90" stroke="var(--muted)" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="230" y="70" text-anchor="middle" font-size="13" class="muted">VT bytes</text>
+  <text x="230" y="118" text-anchor="middle" font-size="12" class="mono">ESC[31mhi ESC[2K…</text>
+
+  <rect x="305" y="30" width="230" height="120" rx="8" fill="var(--blue-bg)" stroke="var(--blue)"/>
+  <text x="420" y="58" text-anchor="middle" font-weight="600">Terminal emulator</text>
+  <text x="420" y="80" text-anchor="middle" class="muted" font-size="13">parses the stream and keeps</text>
+  <!-- grid -->
+  <g transform="translate(360,92)">
+    <rect width="120" height="44" fill="var(--card)" stroke="var(--line)"/>
+    <g stroke="var(--line)">
+      <line x1="20" y1="0" x2="20" y2="44"/><line x1="40" y1="0" x2="40" y2="44"/>
+      <line x1="60" y1="0" x2="60" y2="44"/><line x1="80" y1="0" x2="80" y2="44"/>
+      <line x1="100" y1="0" x2="100" y2="44"/><line x1="0" y1="22" x2="120" y2="22"/>
+    </g>
+    <text x="10" y="16" text-anchor="middle" fill="var(--red)" class="mono" font-size="13">h</text>
+    <text x="30" y="16" text-anchor="middle" fill="var(--red)" class="mono" font-size="13">i</text>
+  </g>
+  <text x="420" y="168" text-anchor="middle" class="muted" font-size="12">screen state: cells, colours, cursor, modes</text>
+
+  <line x1="535" y1="90" x2="640" y2="90" stroke="var(--muted)" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="588" y="78" text-anchor="middle" font-size="13" class="muted">draws</text>
+
+  <rect x="645" y="50" width="145" height="80" rx="8" fill="var(--grey-bg)" stroke="var(--line)"/>
+  <text x="717" y="94" text-anchor="middle" font-weight="600">Pixels</text>
+</svg>
+<figcaption>The <em>screen state</em> lives inside the terminal emulator. The program never sends "the whole screen"; it only sends changes.</figcaption>
+</figure>
+
+<p>The important part: the screen state isn't just the visible text. It also includes <strong>modes</strong>
+the program switched on earlier, such as mouse reporting, bracketed paste, the alternate screen
+(full-screen apps) and the Kitty keyboard protocol. nvim turns those on once at startup and then
+assumes they stay on.</p>
+
+<!-- ───────────────────────────── 2 ───────────────────────────── -->
+<h2>2. The "joining late" problem</h2>
+<p>Rex keeps terminals running on a server. When <code>rex-herdr-cli attach</code> connects, nvim may have been
+running for hours. We missed every byte it wrote before now, so the live stream on its own only gives
+us <em>changes to a screen we've never seen</em>.</p>
+
+<figure>
+<svg viewBox="0 0 800 150" role="img" aria-label="Timeline: bytes written before attach are missed; only later bytes arrive">
+  <line x1="20" y1="70" x2="780" y2="70" stroke="var(--line)" stroke-width="2"/>
+  <!-- missed bytes -->
+  <g fill="var(--grey-bg)" stroke="var(--line)">
+    <rect x="30" y="55" width="60" height="30" rx="4"/>
+    <rect x="100" y="55" width="90" height="30" rx="4"/>
+    <rect x="200" y="55" width="50" height="30" rx="4"/>
+    <rect x="260" y="55" width="110" height="30" rx="4"/>
+  </g>
+  <text x="60" y="75" text-anchor="middle" class="mono muted" font-size="11">start</text>
+  <text x="145" y="75" text-anchor="middle" class="mono muted" font-size="11">mouse on</text>
+  <text x="225" y="75" text-anchor="middle" class="mono muted" font-size="11">draw</text>
+  <text x="315" y="75" text-anchor="middle" class="mono muted" font-size="11">open file…</text>
+  <text x="200" y="115" text-anchor="middle" class="muted" font-size="13">hours of output we never saw</text>
+
+  <line x1="400" y1="30" x2="400" y2="110" stroke="var(--red)" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="400" y="22" text-anchor="middle" fill="var(--red)" font-weight="600" font-size="13">we attach here</text>
+
+  <g fill="var(--green-bg)" stroke="var(--green)">
+    <rect x="420" y="55" width="70" height="30" rx="4"/>
+    <rect x="500" y="55" width="60" height="30" rx="4"/>
+    <rect x="570" y="55" width="80" height="30" rx="4"/>
+  </g>
+  <text x="455" y="75" text-anchor="middle" class="mono" font-size="11">line 4</text>
+  <text x="530" y="75" text-anchor="middle" class="mono" font-size="11">cursor</text>
+  <text x="610" y="75" text-anchor="middle" class="mono" font-size="11">line 9</text>
+  <text x="560" y="115" text-anchor="middle" font-size="13">live stream: only changes</text>
+  <text x="720" y="75" text-anchor="middle" class="muted" font-size="20">…</text>
+</svg>
+<figcaption>Without a catch-up step, the Herdr pane would show a mostly blank screen with a few changed lines, and mouse clicks wouldn't reach nvim.</figcaption>
+</figure>
+
+<p>Every attach-style tool has to solve this. <strong>tmux</strong> solves it by keeping its own screen model and,
+when you attach, writing out VT codes that redraw the whole screen. Any terminal can understand that.</p>
+
+<!-- ───────────────────────────── 3 ───────────────────────────── -->
+<h2>3. What Rex sends instead</h2>
+<p>Rex runs <strong>Ghostty's terminal engine</strong> on the server for each block. To catch you up, it doesn't
+redraw with VT codes like tmux. It serialises Ghostty's in-memory screen state into a compact binary
+format (starting with the bytes <code>GHOSTSNP</code>) and sends that first. Then it sends the live
+output, with its own control messages mixed in.</p>
+
+<figure>
+<svg viewBox="0 0 800 220" role="img" aria-label="Rex data stream layout: binary snapshot, resize message, theme message, then program output with occasional Rex messages">
+  <!-- stream -->
+  <rect x="10" y="40" width="240" height="56" rx="6" fill="var(--red-bg)" stroke="var(--red)"/>
+  <text x="130" y="64" text-anchor="middle" font-weight="600">Ghostty snapshot</text>
+  <text x="130" y="84" text-anchor="middle" class="mono" font-size="12">GHOSTSNP 0x9f 0x03 …</text>
+
+  <rect x="256" y="40" width="96" height="56" rx="6" fill="var(--amber-bg)" stroke="var(--amber)"/>
+  <text x="304" y="64" text-anchor="middle" font-size="13" font-weight="600">resize</text>
+  <text x="304" y="82" text-anchor="middle" font-size="11" class="muted">Rex msg</text>
+
+  <rect x="358" y="40" width="86" height="56" rx="6" fill="var(--amber-bg)" stroke="var(--amber)"/>
+  <text x="401" y="64" text-anchor="middle" font-size="13" font-weight="600">theme</text>
+  <text x="401" y="82" text-anchor="middle" font-size="11" class="muted">Rex msg</text>
+
+  <rect x="450" y="40" width="130" height="56" rx="6" fill="var(--green-bg)" stroke="var(--green)"/>
+  <text x="515" y="64" text-anchor="middle" font-size="13" font-weight="600">program output</text>
+  <text x="515" y="82" text-anchor="middle" font-size="11" class="mono">ESC[5;1H…</text>
+
+  <rect x="586" y="40" width="76" height="56" rx="6" fill="var(--amber-bg)" stroke="var(--amber)"/>
+  <text x="624" y="64" text-anchor="middle" font-size="13" font-weight="600">resize</text>
+  <text x="624" y="82" text-anchor="middle" font-size="11" class="muted">Rex msg</text>
+
+  <rect x="668" y="40" width="120" height="56" rx="6" fill="var(--green-bg)" stroke="var(--green)"/>
+  <text x="728" y="64" text-anchor="middle" font-size="13" font-weight="600">program output</text>
+  <text x="728" y="82" text-anchor="middle" font-size="11" class="muted">…forever</text>
+
+  <!-- labels -->
+  <path d="M10,110 v10 h240 v-10" fill="none" stroke="var(--red)"/>
+  <text x="130" y="142" text-anchor="middle" fill="var(--red)" font-size="13" font-weight="600">Herdr can't read this</text>
+  <text x="130" y="160" text-anchor="middle" class="muted" font-size="12">binary, Ghostty-internal</text>
+
+  <path d="M256,110 v10 h188 v-10" fill="none" stroke="var(--amber)"/>
+  <text x="350" y="142" text-anchor="middle" fill="var(--amber)" font-size="13" font-weight="600">must be removed</text>
+  <text x="350" y="160" text-anchor="middle" class="muted" font-size="12">first resize = end of snapshot</text>
+
+  <path d="M450,110 v10 h338 v-10" fill="none" stroke="var(--green)"/>
+  <text x="620" y="142" text-anchor="middle" fill="var(--green)" font-size="13" font-weight="600">normal VT: Herdr understands this</text>
+  <text x="620" y="160" text-anchor="middle" class="muted" font-size="12">(after stripping the Rex messages)</text>
+
+  <text x="400" y="200" text-anchor="middle" class="mono muted" font-size="12">Rex msg = ESC _ rex1;&lt;nonce&gt;;{"type":"resize",…} ESC \</text>
+</svg>
+<figcaption>Shape of one <code>rex.data.terminal.v1</code> stream. The nonce comes from the WELCOME handshake, so a program can't fake a Rex message by printing one.</figcaption>
+</figure>
+
+<p>Rex.app reads the snapshot directly into its own Ghostty engine, which is fast and exact.
+Rex's docs say so: <em>"The snapshot format is meant for terminal emulators built on Ghostty."</em></p>
+
+<!-- ───────────────────────────── 4 ───────────────────────────── -->
+<h2>4. Why that breaks for Herdr</h2>
+<p>A Herdr pane is a terminal that understands VT, not Ghostty's binary format. If
+<code>rex-herdr-cli attach</code> wrote the stream to stdout unchanged, Herdr would try to read the snapshot as text.</p>
+
+<figure>
+<svg viewBox="0 0 800 160" role="img" aria-label="Raw stream piped into Herdr produces garbage; Rex.app reads it correctly">
+  <defs>
+    <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/>
+    </marker>
+  </defs>
+  <rect x="10" y="50" width="150" height="60" rx="8" fill="var(--grey-bg)" stroke="var(--line)"/>
+  <text x="85" y="78" text-anchor="middle" font-weight="600">Rex stream</text>
+  <text x="85" y="97" text-anchor="middle" class="muted" font-size="12">snapshot + output</text>
+
+  <line x1="160" y1="70" x2="300" y2="35" stroke="var(--muted)" stroke-width="2" marker-end="url(#arr2)"/>
+  <line x1="160" y1="90" x2="300" y2="125" stroke="var(--muted)" stroke-width="2" marker-end="url(#arr2)"/>
+
+  <rect x="305" y="10" width="190" height="50" rx="8" fill="var(--blue-bg)" stroke="var(--blue)"/>
+  <text x="400" y="40" text-anchor="middle" font-weight="600">Rex.app (Ghostty)</text>
+  <line x1="495" y1="35" x2="560" y2="35" stroke="var(--muted)" stroke-width="2" marker-end="url(#arr2)"/>
+  <text x="570" y="40" fill="var(--green)" font-weight="600">correct screen ✓</text>
+
+  <rect x="305" y="100" width="190" height="50" rx="8" fill="var(--blue-bg)" stroke="var(--blue)"/>
+  <text x="400" y="130" text-anchor="middle" font-weight="600">Herdr pane (VT)</text>
+  <line x1="495" y1="125" x2="560" y2="125" stroke="var(--muted)" stroke-width="2" marker-end="url(#arr2)"/>
+  <text x="570" y="122" fill="var(--red)" font-weight="600">garbage ✗</text>
+  <text x="570" y="142" class="mono muted" font-size="12">GHOSTSNP▒▒^C▒▒…</text>
+</svg>
+<figcaption>Same bytes, two readers. Only one of them speaks the snapshot format.</figcaption>
+</figure>
+
+<!-- ───────────────────────────── 5 ───────────────────────────── -->
+<h2>5. Plan A: throw the snapshot away, ask for VT instead</h2>
+<p>Rex has a second way to read a screen: the control-connection method
+<code>com.superlogical.terminal.format</code> with <code>format: "vt"</code>. It returns escape codes
+that redraw the screen, which is exactly what tmux would have sent us.</p>
+
+<figure>
+<svg viewBox="0 0 800 330" role="img" aria-label="Plan A pipeline in four steps">
+  <defs>
+    <marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/>
+    </marker>
+  </defs>
+  <!-- step boxes -->
+  <g>
+    <rect x="10" y="20" width="180" height="120" rx="8" fill="var(--card)" stroke="var(--line)"/>
+    <circle cx="34" cy="44" r="13" fill="var(--blue)"/><text x="34" y="49" text-anchor="middle" fill="#fff" font-weight="700" font-size="13">1</text>
+    <text x="56" y="49" font-weight="600">Skip</text>
+    <text x="22" y="76" font-size="13">Drop bytes until the</text>
+    <text x="22" y="94" font-size="13">first <tspan class="mono">resize</tspan> message</text>
+    <text x="22" y="112" font-size="13">with our nonce.</text>
+  </g>
+  <line x1="190" y1="80" x2="206" y2="80" stroke="var(--muted)" stroke-width="2" marker-end="url(#arr3)"/>
+  <g>
+    <rect x="210" y="20" width="180" height="120" rx="8" fill="var(--card)" stroke="var(--line)"/>
+    <circle cx="234" cy="44" r="13" fill="var(--blue)"/><text x="234" y="49" text-anchor="middle" fill="#fff" font-weight="700" font-size="13">2</text>
+    <text x="256" y="49" font-weight="600">Paint</text>
+    <text x="222" y="76" font-size="13">Call <tspan class="mono">terminal.format</tspan></text>
+    <text x="222" y="94" font-size="13">(vt + extras) and write</text>
+    <text x="222" y="112" font-size="13">the reply to stdout.</text>
+  </g>
+  <line x1="390" y1="80" x2="406" y2="80" stroke="var(--muted)" stroke-width="2" marker-end="url(#arr3)"/>
+  <g>
+    <rect x="410" y="20" width="180" height="120" rx="8" fill="var(--card)" stroke="var(--line)"/>
+    <circle cx="434" cy="44" r="13" fill="var(--blue)"/><text x="434" y="49" text-anchor="middle" fill="#fff" font-weight="700" font-size="13">3</text>
+    <text x="456" y="49" font-weight="600">Nudge</text>
+    <text x="422" y="76" font-size="13">Take ownership and</text>
+    <text x="422" y="94" font-size="13">resize to the pane, so</text>
+    <text x="422" y="112" font-size="13">nvim redraws itself.</text>
+  </g>
+  <line x1="590" y1="80" x2="606" y2="80" stroke="var(--muted)" stroke-width="2" marker-end="url(#arr3)"/>
+  <g>
+    <rect x="610" y="20" width="180" height="120" rx="8" fill="var(--card)" stroke="var(--line)"/>
+    <circle cx="634" cy="44" r="13" fill="var(--blue)"/><text x="634" y="49" text-anchor="middle" fill="#fff" font-weight="700" font-size="13">4</text>
+    <text x="656" y="49" font-weight="600">Pass through</text>
+    <text x="622" y="76" font-size="13">Copy output to stdout,</text>
+    <text x="622" y="94" font-size="13">cutting out Rex msgs</text>
+    <text x="622" y="112" font-size="13">(act on resize/theme).</text>
+  </g>
+
+  <!-- what herdr sees -->
+  <text x="400" y="182" text-anchor="middle" font-weight="600">What the Herdr pane receives</text>
+  <rect x="10" y="198" width="180" height="44" rx="6" fill="var(--grey-bg)" stroke="var(--line)" stroke-dasharray="5 4"/>
+  <text x="100" y="225" text-anchor="middle" class="muted" font-size="13">nothing</text>
+  <rect x="210" y="198" width="180" height="44" rx="6" fill="var(--green-bg)" stroke="var(--green)"/>
+  <text x="300" y="225" text-anchor="middle" font-size="13">full screen, as VT</text>
+  <rect x="410" y="198" width="180" height="44" rx="6" fill="var(--green-bg)" stroke="var(--green)"/>
+  <text x="500" y="225" text-anchor="middle" font-size="13">a fresh redraw from nvim</text>
+  <rect x="610" y="198" width="180" height="44" rx="6" fill="var(--green-bg)" stroke="var(--green)"/>
+  <text x="700" y="225" text-anchor="middle" font-size="13">live VT output</text>
+
+  <text x="400" y="290" text-anchor="middle" class="muted" font-size="13">Our code never has to understand the snapshot. It only has to find where it ends.</text>
+</svg>
+<figcaption>Plan A turns Rex's catch-up into the tmux-style catch-up Herdr already understands.</figcaption>
+</figure>
+
+<div class="good">
+  <strong>Good news found in Rex's API docs:</strong> <code>terminal.format</code> with <code>vt</code> takes
+  optional extras: <code>extra_modes</code>, <code>extra_kitty_keyboard</code>, <code>extra_keyboard</code>,
+  <code>extra_cursor</code>, <code>extra_palette</code>, <code>extra_scrolling_region</code>, <code>extra_style</code> and others.
+  So the reply can restore not only the visible text but also the <em>modes</em> from §1: mouse reporting,
+  bracketed paste, Kitty keyboard and so on. That was the obvious weak spot of Plan A, and Rex already
+  covers it. Still to be checked in the M1 spike.
+</div>
+
+<h3>Where Plan A could still go wrong</h3>
+<table>
+  <tr><th>Risk</th><th>Why</th><th>Mitigation</th></tr>
+  <tr>
+    <td>Small overlap or gap</td>
+    <td>The <code>format</code> call goes over the control connection; the stream goes over the data connection. Output that arrives in between could be drawn twice or not at all.</td>
+    <td>Buffer stream output until the <code>format</code> reply arrives. Step 3's forced redraw hides it for full-screen apps; a plain shell might show one duplicated line.</td>
+  </tr>
+  <tr>
+    <td>Herdr drops something</td>
+    <td>Herdr's own emulator may not pass Kitty keyboard, OSC 52 or focus events through to us.</td>
+    <td>Open question 5 in the spec. Test early, before building on top of it.</td>
+  </tr>
+  <tr>
+    <td>Scrollback</td>
+    <td>A large scrollback makes the <code>format</code> reply big.</td>
+    <td>Use <code>max_bytes</code> and <code>blob_read</code>, or only paint the visible screen.</td>
+  </tr>
+</table>
+
+<!-- ───────────────────────────── 6 ───────────────────────────── -->
+<h2>6. Plan B: decode the snapshot ourselves</h2>
+<p>Link <strong>libghostty-vt</strong>, the same engine Rex runs, into <code>rex-herdr-cli</code>. Load the snapshot into it and
+we have the exact screen state. From there, either write that state out as VT codes (our own tmux-style redraw)
+or keep feeding the live stream into it as a screen model.</p>
+
+<figure>
+<svg viewBox="0 0 800 140" role="img" aria-label="Plan B: snapshot goes into libghostty-vt inside rex-herdr-cli, which emits VT to Herdr">
+  <defs>
+    <marker id="arr4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/>
+    </marker>
+  </defs>
+  <rect x="10" y="40" width="160" height="60" rx="8" fill="var(--red-bg)" stroke="var(--red)"/>
+  <text x="90" y="68" text-anchor="middle" font-weight="600">snapshot</text>
+  <text x="90" y="87" text-anchor="middle" class="muted" font-size="12">+ live output</text>
+  <line x1="170" y1="70" x2="245" y2="70" stroke="var(--muted)" stroke-width="2" marker-end="url(#arr4)"/>
+
+  <rect x="250" y="15" width="300" height="110" rx="10" fill="none" stroke="var(--violet)" stroke-dasharray="6 4"/>
+  <text x="400" y="34" text-anchor="middle" fill="var(--violet)" font-size="13" font-weight="600">rex-herdr-cli attach</text>
+  <rect x="280" y="48" width="240" height="56" rx="8" fill="var(--violet-bg)" stroke="var(--violet)"/>
+  <text x="400" y="72" text-anchor="middle" font-weight="600">libghostty-vt</text>
+  <text x="400" y="92" text-anchor="middle" class="muted" font-size="12">exact copy of Rex's screen</text>
+
+  <line x1="550" y1="70" x2="625" y2="70" stroke="var(--muted)" stroke-width="2" marker-end="url(#arr4)"/>
+  <text x="588" y="60" text-anchor="middle" class="muted" font-size="12">VT</text>
+  <rect x="630" y="40" width="160" height="60" rx="8" fill="var(--blue-bg)" stroke="var(--blue)"/>
+  <text x="710" y="75" text-anchor="middle" font-weight="600">Herdr pane</text>
+</svg>
+<figcaption>More robust: no timing gap and no reliance on the <code>format</code> method. The cost is a Zig/C library and an FFI layer inside a Rust project, and tracking Ghostty's snapshot format as it changes.</figcaption>
+</figure>
+
+<!-- ───────────────────────────── 7 ───────────────────────────── -->
+<h2>7. So what do we do?</h2>
+<table>
+  <tr><th></th><th>Plan A</th><th>Plan B</th></tr>
+  <tr><td>Understands the snapshot</td><td>No, only finds its end</td><td>Yes, fully</td></tr>
+  <tr><td>Initial screen comes from</td><td><code>terminal.format</code> (vt)</td><td>The snapshot</td></tr>
+  <tr><td>Extra dependencies</td><td>None</td><td>libghostty-vt + FFI</td></tr>
+  <tr><td>Main risk</td><td>Small race at attach time</td><td>Build complexity, format changes</td></tr>
+  <tr><td>Effort</td><td>Small</td><td>Large</td></tr>
+</table>
+
+<div class="note" style="margin-top:20px">
+  <strong>Spec's plan, unchanged:</strong> start with Plan A in the M1 spike against a session on the local server.
+  Attach to a running nvim and a running coding agent, then check that the first screen is right, the mouse
+  works, and Kitty keyboard keys reach the program. Move to Plan B only if those checks fail.
+</div>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Stand-in for `systemd-run --user` inside the test container, which has no
+# systemd (tools/contained/run-suites.sh puts it on PATH). `sync` uses it to
+# start a missing Herdr server (src/sync.rs); this starts the command in
+# the background in its own session instead of in a transient unit.
+while [ $# -gt 0 ]; do
+  case $1 in
+    --description | --unit | -p | --property) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+[ $# -gt 0 ] || { echo "systemd-run stand-in: no command" >&2; exit 1; }
+cd /tmp && setsid "$@" </dev/null >/dev/null 2>&1 &

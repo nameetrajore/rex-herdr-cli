@@ -1,0 +1,17 @@
+# Like rex-herdr-cli-sync@.service, for a server without a desktop (e.g. `dev`):
+# runs from boot with lingering instead of the graphical session. Shown in
+# Herdr on another computer by adding this machine over SSH:
+#   herdr machine add <ssh-host> --label rex-<name> --remote-session %i
+[Unit]
+Description=rex-herdr-cli: mirror Rex into Herdr session %i (headless)
+After=rex.service network-online.target
+
+[Service]
+EnvironmentFile=-%h/.config/rex-herdr-cli/%i.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/rex-herdr-cli sync --herdr-session %i
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,25 @@
+# Image for running the end-to-end checks in isolation (tools/contained-test.sh).
+# It holds rex-herdr-cli, built here from the checkout, and the checks' tools,
+# but neither Rex nor Herdr: tools/contained-test.sh mounts the host's
+# binaries read-only when it runs a container. Rex is closed-source and not
+# redistributable, so it must never be built into an image. Don't push this
+# image anywhere.
+FROM docker.io/library/rust:1-trixie
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends jq python3 neovim fish ncurses-term procps util-linux bsdutils \
+ && rm -rf /var/lib/apt/lists/*
+
+# An ordinary user, as on a laptop, with fish as its shell like the author's
+# (the checks type fish commands into Herdr panes). Rex and Herdr run as it.
+RUN useradd -m -u 1000 -s /usr/bin/fish tester
+COPY --chown=tester:tester . /src
+WORKDIR /src
+USER tester
+ENV CARGO_HOME=/home/tester/.cargo
+RUN --mount=type=cache,target=/home/tester/.cargo/registry,uid=1000,gid=1000 \
+    --mount=type=cache,target=/cache/target,uid=1000,gid=1000 \
+    cargo build --locked --target-dir /cache/target \
+ && mkdir -p target/debug && cp /cache/target/debug/rex-herdr-cli target/debug/
+
+ENTRYPOINT ["/src/tools/contained/run-suites.sh"]
