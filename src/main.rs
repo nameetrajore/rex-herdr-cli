@@ -61,6 +61,11 @@ enum Cmd {
         /// in use elsewhere. `$REX_HERDR_ONLY` gives a comma-separated list.
         #[arg(long, env = "REX_HERDR_ONLY", value_delimiter = ',')]
         only: Vec<String>,
+        /// Keep this Rex session's label in sync with its terminal directory.
+        /// Repeat for multiple full session IDs, or set $REX_HERDR_FOLLOW_CWD
+        /// to a comma-separated list. Sessions with multiple panes are skipped.
+        #[arg(long, env = "REX_HERDR_FOLLOW_CWD", value_delimiter = ',')]
+        follow_cwd: Vec<String>,
     },
     /// Compare Herdr with Rex: exit 0 if the mirror matches, 1 if not
     Verify {
@@ -146,7 +151,17 @@ async fn main() -> Result<()> {
         Cmd::Sync {
             herdr_session,
             only,
-        } => sync::run(&endpoint, pane_server.as_deref(), &herdr_session, only).await,
+            follow_cwd,
+        } => {
+            sync::run(
+                &endpoint,
+                pane_server.as_deref(),
+                &herdr_session,
+                only,
+                follow_cwd,
+            )
+            .await
+        }
         Cmd::Verify {
             herdr_session,
             only,

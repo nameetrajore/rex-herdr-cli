@@ -202,6 +202,10 @@ events like any client (src/sync/twoway.rs).
   client can call `client.undo_close`; `sync` uses `session.attach_all`, which
   joins none, so it sends no `undoable` (checked 2026-12-02: `undo_close`
   answered `not_found`).
+- Explicitly configured session IDs (`--follow-cwd`) use their shell's current
+  directory basename as the Rex label (`~` at home). Sync reads it once a
+  second, only for mirrored sessions with exactly one tiled shell block in
+  one window. While enabled, this takes precedence over manual names.
 - Focus is never sent to Rex (issue 016).
 - Hidden sessions are kept in `$XDG_STATE_HOME/rex-herdr-cli/hidden-<herdr-session>.json`
   (default `~/.local/state`); `verify` ignores them, and one Rex destroys is

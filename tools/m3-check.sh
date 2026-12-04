@@ -42,7 +42,7 @@ start_sync
 cleanup() {
   kill "$SYNC" 2>/dev/null
   rex session kill "$SID" >/dev/null 2>&1
-  local other; other=$(rex api call session.list '{}' | jq -r ".sessions[]|select(.label==\"$NEW_LABEL\").session_id")
+  local other=${OTHER:-}; [ -n "$other" ] || other=$(rex api call session.list '{}' | jq -r ".sessions[]|select(.label==\"$NEW_LABEL\").session_id")
   [ -n "$other" ] && rex session kill "$other" >/dev/null 2>&1
   "$BIN" unhide --herdr-session "$HS" "$SID" >/dev/null 2>&1
   [ -n "$viewer_started" ] && tools/headless-viewer.sh stop
@@ -323,6 +323,23 @@ if [ -n "$OTHER" ]; then
   check "workspace moved in Herdr moves the Rex session" [ "$(order | cut -d' ' -f1)" != "$first" ]
 fi
 
+if [ -n "$OTHER" ]; then
+  kill "$SYNC"
+  wait "$SYNC" 2>/dev/null || true
+  setsid "$BIN" sync --herdr-session "$HS" --only "$SID" --only "$OTHER" \
+    --follow-cwd "$OTHER" >> "$log" 2>&1 < /dev/null & SYNC=$!
+  other_label() { rex api call session.view "{\"session_id\":\"$OTHER\"}" | jq -r .label; }
+  in_both() { [ "$(other_label)" = "$1" ] && [ -n "$(ws "$1")" ]; }
+  rex send -s "$OTHER" "cd '$new_root'" >/dev/null
+  rex send-key -s "$OTHER" Enter >/dev/null
+  wait_for 12 in_both "${new_root##*/}"
+  check "opted-in session follows cd in both Rex and Herdr" in_both "${new_root##*/}"
+  rex send -s "$OTHER" "cd '$new_cwd'" >/dev/null
+  rex send-key -s "$OTHER" Enter >/dev/null
+  wait_for 12 in_both "$NEW_LABEL"
+  check "opted-in session follows cd back" in_both "$NEW_LABEL"
+  check "other sessions keep their labels" [ "$(view | jq -r .label)" = "$WS_LABEL" ]
+fi
 rmdir "$new_cwd" "$new_root"
 
 # A reconcile can meet the Herdr server shutting down (the restart above).

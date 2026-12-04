@@ -140,6 +140,21 @@ impl TerminalName {
     }
 }
 
+/// Only follow a session with one window and one tiled terminal, so focus
+/// changes and splits don't make its name jump between different projects.
+fn single_terminal(view: &Value) -> Option<&str> {
+    let [window] = view["windows"].as_array()?.as_slice() else {
+        return None;
+    };
+    let [layer] = window["layers"].as_array()?.as_slice() else {
+        return None;
+    };
+    let [block] = layer["blocks"].as_array()?.as_slice() else {
+        return None;
+    };
+    (layer["kind"] == "tiled" && block["flavor"] == SHELL).then(|| block["block_id"].as_str())?
+}
+
 /// Whether `label` is the one Rex gives a window that has none: `Window `
 /// and the last 8 hex digits of its ID, such as `Window 89abcdef`.
 fn generated_label(window_id: &str, label: &str) -> bool {
@@ -303,7 +318,16 @@ pub async fn run(
     server_arg: Option<&str>,
     herdr_session: &str,
     only: Vec<String>,
+    follow_cwd: Vec<String>,
 ) -> Result<()> {
+    for id in &follow_cwd {
+        if !id.strip_prefix("session:").is_some_and(|s| {
+            s.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+                && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+        }) {
+            anyhow::bail!("--follow-cwd needs a full Rex session ID, got {id:?}");
+        }
+    }
     let _lock = lock(herdr_session)?;
     let herdr = ensure_session(herdr_session).await?;
     // Survives dropped connections; Herdr keeps its state meanwhile.
@@ -403,11 +427,18 @@ pub async fn run(
                 }
             }
             _ = names_tick.tick() => {
-                if sync.names_pending.is_empty() {
+                if sync.names_pending.is_empty() && follow_cwd.is_empty() {
                     continue;
                 }
                 sync.drain_herdr().await;
                 if sync.herdr_current() {
+                    for sid in &follow_cwd {
+                        if sync.mirrors.iter().any(|m| m.session_id == *sid && m.workspace_id.is_some())
+                            && let Err(e) = sync.follow_directory(sid).await
+                        {
+                            log(format!("session {sid}: following cwd: {e:#}"));
+                        }
+                    }
                     for sid in std::mem::take(&mut sync.names_pending) {
                         sync.reconcile_logged(&sid).await;
                     }
@@ -1023,6 +1054,47 @@ impl Sync {
                 Err(e) => return log(format!("session {session_id}: {e:#}")),
             }
         }
+    }
+
+    /// Read the shell's cwd even while it runs a foreground program.
+    async fn follow_directory(&self, sid: &str) -> Result<()> {
+        let view = self
+            .rex
+            .call("session.view", json!({"session_id": sid}))
+            .await?
+            .payload;
+        let Some(block) = single_terminal(&view) else {
+            return Ok(());
+        };
+        let process = self
+            .rex
+            .block_call("com.superlogical.terminal.process", sid, block, json!({}))
+            .await?;
+        let Some(cwd) = process["child"]["cwd"].as_str() else {
+            return Ok(());
+        };
+        let name = if process["home"] == cwd {
+            Some("~".into())
+        } else if cwd == "/" {
+            Some("/".into())
+        } else {
+            std::path::Path::new(cwd)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .and_then(short_name)
+        };
+        if let Some(name) = name
+            && view["label"] != name.as_str()
+            && self.herdr_current()
+        {
+            self.rex
+                .call(
+                    "session.set_label",
+                    json!({"session_id": sid, "label": name}),
+                )
+                .await?;
+        }
+        Ok(())
     }
 
     /// Make the session's workspace match Rex's current view.

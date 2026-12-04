@@ -289,6 +289,13 @@ creation name; `cd` does not rename it. If Herdr shows its own fallback shell
 after the last Rex workspace disappears, create a **new workspace** rather
 than starting work in that shell. A native Herdr terminal is not visible in Rex.
 
+To make a Rex session's sidebar label follow `cd`, pass `--follow-cwd` with
+its full `session:…` ID (see `rex ls --json`) to `sync`. For a systemd sync,
+set `REX_HERDR_FOLLOW_CWD=session:…` in that instance's service environment
+and restart it. Both accept a comma-separated list of full IDs. This replaces
+manual labels while enabled, but only when the session has one terminal in
+one window. Sessions not listed keep their names.
+
 ## Ownership (terminal size)
 
 A Rex terminal has one size, set by the client that owns it. Panes that sync
